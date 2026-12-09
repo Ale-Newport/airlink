@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { PlayerId } from '@airlink/games';
-import { Avatar, Label, StatusDot, haptic, useTheme } from '../../ui/index.js';
+import { Avatar, Label, SHEET_WIDTH, StatusDot, haptic, useTheme } from '../../ui/index.js';
 import { playText } from './strings.js';
 
 /**
@@ -69,6 +69,7 @@ export function PlayerBar({
   nameFor,
   scoreFor,
   captionFor,
+  width,
 }: {
   players: readonly PlayerId[];
   local: PlayerId;
@@ -78,12 +79,26 @@ export function PlayerBar({
   scoreFor?: (player: PlayerId) => number | null;
   /** A word under the name: "Ready", "3 darts left". */
   captionFor?: (player: PlayerId) => string | null;
+  /**
+   * The width of the board underneath, so the bar lines up with it. On an iPad
+   * a board stops growing long before the window does, and a bar running the
+   * full width above a board half that size reads as two unrelated things.
+   */
+  width?: number;
 }): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
 
   return (
-    <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        gap: theme.spacing.md,
+        alignSelf: 'center',
+        width: width ?? '100%',
+        maxWidth: width ?? SHEET_WIDTH,
+      }}
+    >
       {players.map((player) => {
         const isLocal = player === local;
         const name = isLocal ? playText.room.you : nameFor(player);

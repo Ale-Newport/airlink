@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -38,10 +38,15 @@ export function GamePickerScreen(): React.JSX.Element {
   const name = handle?.session.capabilities?.displayName || peer?.displayName || '';
 
   const gutter = theme.spacing.md;
-  const gridWidth = useReadableWidth(theme.spacing.lg, GRID_WIDTH);
+  // The window's width is only a first guess. On an iPad this screen is a
+  // sheet narrower than the window, so tiles sized for the window wrap early
+  // and leave a gap down the right; the grid's own measured width is the truth.
+  const estimated = useReadableWidth(theme.spacing.lg, GRID_WIDTH);
+  const [measured, setMeasured] = useState<number | null>(null);
+  const gridWidth = measured ?? estimated;
   // About 170 pt a tile: two on an iPhone, four or five on an iPad or a Mac.
   const columns = Math.min(5, Math.max(2, Math.floor((gridWidth + gutter) / (170 + gutter))));
-  const tileWidth = (gridWidth - gutter * (columns - 1)) / columns;
+  const tileWidth = Math.floor((gridWidth - gutter * (columns - 1)) / columns);
 
   if (!connected) {
     return (
@@ -74,7 +79,14 @@ export function GamePickerScreen(): React.JSX.Element {
 
       <Gap size="xl" />
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: gutter }}>
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: gutter }}
+        onLayout={(event) => {
+          // Floored: a grid one fraction of a point too wide wraps its last tile.
+          const width = Math.floor(event.nativeEvent.layout.width);
+          setMeasured((held) => (held === width ? held : width));
+        }}
+      >
         {games.map((entry) => (
           <GameTile
             key={entry.definition.id}

@@ -407,7 +407,19 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
 
   return (
     <Screen padded={false}>
-      <View style={{ paddingTop: insets.top + theme.spacing.md, paddingHorizontal: inset }}>
+      {/*
+        Opaque and above the pages: a long step scrolled up, or lifted by the
+        keyboard, passes behind the bar instead of being drawn over it.
+      */}
+      <View
+        style={{
+          paddingTop: insets.top + theme.spacing.md,
+          paddingBottom: theme.spacing.sm,
+          paddingHorizontal: inset,
+          backgroundColor: theme.colors.background,
+          zIndex: 1,
+        }}
+      >
         <ProgressBar step={step} total={STEP_COUNT} />
       </View>
 

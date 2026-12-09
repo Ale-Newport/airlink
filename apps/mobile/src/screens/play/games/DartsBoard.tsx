@@ -146,7 +146,7 @@ export function DartsBoard({
 
   return (
     <View>
-      <PlayerBar
+      <PlayerBar width={size}
         players={players}
         local={local}
         turn={turn}

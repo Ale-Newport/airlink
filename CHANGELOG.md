@@ -73,6 +73,13 @@ marketing version.
   iPhone friends' tokens are re-read so they are recognised over Bluetooth
   alone, and peers that left no longer stay on the Wi-Fi list after the Bonjour
   browser restarts.
+- **Local network behind a VPN:** on the simulator a satisfied path is enough
+  to advertise and browse, so two simulators find each other even when the Mac
+  routes through a VPN tunnel. Devices still require Wi-Fi or Ethernet.
+- **iPad layout:** the player bar under a game title is as wide as the board,
+  the result card and the "Waiting for…" view are dialog-width and centred, the
+  "Choose a game" sheet sizes its tiles to the sheet instead of the window, and
+  the onboarding progress bar keeps a solid background over scrolled content.
 - Docs use the shipped game names (#1); Code Breaker's styles and five other
   lint warnings cleaned up (#2, #3); `gradlew.bat` no longer shows as modified
   in fresh clones.

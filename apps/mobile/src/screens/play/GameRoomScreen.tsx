@@ -10,6 +10,7 @@ import {
   EmptyState,
   Gap,
   Label,
+  SHEET_WIDTH,
   haptic,
   useTheme,
 } from '../../ui/index.js';
@@ -253,7 +254,16 @@ function Body({
     case RoomPhase.DELIVERED: {
       const delivered = room.phase === RoomPhase.DELIVERED;
       return (
-        <View style={{ paddingVertical: theme.spacing.xxl, gap: theme.spacing.lg }}>
+        <View
+          style={{
+            paddingVertical: theme.spacing.xxl,
+            gap: theme.spacing.lg,
+            // The same width as the result card, so Cancel is a button and not a bar.
+            alignSelf: 'center',
+            width: '100%',
+            maxWidth: SHEET_WIDTH,
+          }}
+        >
           <FaceOff players={room.players} local={room.local} nameFor={room.nameFor} />
           <View style={{ alignItems: 'center', gap: theme.spacing.xs }}>
             <ActivityIndicator color={theme.colors.accent} />
@@ -411,7 +421,9 @@ function Result({
       : playText.room.gameOver;
 
   return (
-    <Card>
+    // A card the width of a dialog, centred: on an iPad or a Mac a result that
+    // spans the window sits far from the board it is about.
+    <Card style={{ alignSelf: 'center', width: '100%', maxWidth: SHEET_WIDTH }}>
       <Label variant="title" align="center">
         {headline}
       </Label>

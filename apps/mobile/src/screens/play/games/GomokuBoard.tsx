@@ -308,7 +308,7 @@ export function GomokuBoard({
 
   return (
     <View>
-      <PlayerBar players={players} local={local} turn={turn} nameFor={nameFor} />
+      <PlayerBar width={board} players={players} local={local} turn={turn} nameFor={nameFor} />
 
       <View style={{ height: theme.spacing.lg }} />
 

@@ -160,7 +160,7 @@ export function SlidingPuzzleBoard({
       {/* Nobody is ever to move in a race, so the bar carries move counts
           instead of a turn dot. Fewer moves is the better run, which is why
           they are a caption and not the score slot's big number. */}
-      <PlayerBar
+      <PlayerBar width={board}
         players={players}
         local={local}
         turn={null}

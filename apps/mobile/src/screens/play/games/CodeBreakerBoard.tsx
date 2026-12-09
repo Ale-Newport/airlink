@@ -212,7 +212,7 @@ export function CodeBreakerBoard({
     // cap and took the whole window - so on anything wider than a phone a
     // 380pt board had a full-width row of swatches sprawling underneath it.
     <View style={[styles.centred, { width: boardW }]}>
-      <PlayerBar
+      <PlayerBar width={boardW}
         players={players}
         local={local}
         turn={turn}

@@ -132,7 +132,7 @@ export function ReversiBoard({
 
   return (
     <View>
-      <PlayerBar
+      <PlayerBar width={board}
         players={players}
         local={local}
         turn={turn}

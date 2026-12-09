@@ -397,8 +397,18 @@ final class LocalNetworkTransport: AirLinkTransport, @unchecked Sendable {
             // The local-network transport genuinely needs a network both devices
             // have joined. A satisfied path over cellular is not one: Bonjour
             // does not run there and a peer on the same carrier is not "local".
+            // Ask whether a Wi-Fi or wired interface is up, not whether the
+            // default route uses one: with a VPN on, the default route is the
+            // tunnel, yet Bonjour still works on the Wi-Fi underneath it.
+            #if targetEnvironment(simulator)
+            // The Simulator shares the Mac's network stack, and behind a Mac
+            // VPN it is shown only the tunnel. Two simulators still find each
+            // other over Bonjour on that stack, so any working path will do.
             let usable = path.status == .satisfied
-                && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
+            #else
+            let usable = path.status == .satisfied
+                && path.availableInterfaces.contains { $0.type == .wifi || $0.type == .wiredEthernet }
+            #endif
             if !usable {
                 return NetworkAvailability(
                     available: false,

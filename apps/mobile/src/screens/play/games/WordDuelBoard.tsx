@@ -150,7 +150,7 @@ export function WordDuelBoard({
 
   return (
     <View>
-      <PlayerBar
+      <PlayerBar width={board}
         players={players}
         local={local}
         turn={null}

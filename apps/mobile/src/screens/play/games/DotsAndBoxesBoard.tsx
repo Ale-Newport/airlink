@@ -172,7 +172,7 @@ export function DotsAndBoxesBoard({
 
   return (
     <View>
-      <PlayerBar
+      <PlayerBar width={board}
         players={players}
         local={local}
         turn={turn}
