@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { strings } from '@airlink/config';
-import { Button, Gap, Label, Row, Screen, haptic, useTheme } from '../../ui/index.js';
+import { Button, Gap, Label, Row, Screen, haptic, useReadableInset, useTheme } from '../../ui/index.js';
 import { prepareCentres, useClient } from '../../client/ClientProvider.js';
 import { safetyCenterFor } from '../../safety/safetyCenter.js';
 import { safetyCopy } from '../../safety/copy.js';
@@ -107,6 +107,7 @@ type Props = NativeStackScreenProps<RootStackParams, 'Onboarding'>;
 
 export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const client = useClient();
@@ -406,7 +407,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
 
   return (
     <Screen padded={false}>
-      <View style={{ paddingTop: insets.top + theme.spacing.md, paddingHorizontal: theme.spacing.lg }}>
+      <View style={{ paddingTop: insets.top + theme.spacing.md, paddingHorizontal: inset }}>
         <ProgressBar step={step} total={STEP_COUNT} />
       </View>
 
@@ -461,7 +462,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
           ) : null}
         </ScrollView>
 
-        <View style={{ paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.md }}>
+        <View style={{ paddingHorizontal: inset, paddingTop: theme.spacing.md }}>
           {footer}
         </View>
       </KeyboardAvoidingView>

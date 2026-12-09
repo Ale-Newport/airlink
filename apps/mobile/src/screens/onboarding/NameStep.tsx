@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Keyboard, ScrollView, TextInput, type TextInputInstance, type TextStyle } from 'react-native';
 import { strings } from '@airlink/config';
-import { Gap, Label, useTheme } from '../../ui/index.js';
+import { Gap, Label, useReadableInset, useTheme } from '../../ui/index.js';
 import { MAX_NAME_LENGTH } from './name.js';
 
 /**
@@ -31,6 +31,7 @@ export function NameStep({
   onSubmit: () => void;
 }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   // `TextInput` is a function component under the New Architecture, so the ref
   // holds the host instance type rather than the component itself.
   const input = useRef<TextInputInstance>(null);
@@ -55,7 +56,7 @@ export function NameStep({
       contentContainerStyle={{
         flexGrow: 1,
         justifyContent: 'center',
-        paddingHorizontal: theme.spacing.lg,
+        paddingHorizontal: inset,
         paddingVertical: theme.spacing.lg,
       }}
       showsVerticalScrollIndicator={false}

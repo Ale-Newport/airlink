@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView } from 'react-native';
 import type { LegalDocId } from '@airlink/config';
-import { Gap, Label, useTheme } from '../../ui/index.js';
+import { Gap, Label, useReadableInset, useTheme } from '../../ui/index.js';
 import { safetyCopy } from '../../safety/copy.js';
 import { TermsAgreement, type TermsChoices } from '../safety/TermsAgreement.js';
 
@@ -18,10 +18,11 @@ export function TermsStep({
   onOpen: (doc: LegalDocId) => void;
 }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   return (
     <ScrollView
       style={{ width }}
-      contentContainerStyle={{ paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.lg }}
+      contentContainerStyle={{ paddingHorizontal: inset, paddingVertical: theme.spacing.lg }}
       showsVerticalScrollIndicator={false}
     >
       <Label variant="title" accessibilityRole="header">

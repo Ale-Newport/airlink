@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, View } from 'react-native';
 import { strings } from '@airlink/config';
-import { Divider, Icon, Label, haptic, useTheme, type IconName } from '../../ui/index.js';
+import { Divider, Icon, Label, haptic, useTheme, type IconName, SHEET_WIDTH } from '../../ui/index.js';
 import { chatCopy } from './chatStrings.js';
 
 /**
@@ -58,6 +58,9 @@ export function AttachSheet({
             {
               backgroundColor: theme.colors.surface,
               borderTopLeftRadius: theme.radius.xl,
+              width: '100%',
+              maxWidth: SHEET_WIDTH,
+              alignSelf: 'center',
               borderTopRightRadius: theme.radius.xl,
               paddingHorizontal: theme.spacing.lg,
               paddingTop: theme.spacing.md,

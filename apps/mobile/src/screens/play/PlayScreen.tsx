@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   useFocusEffect,
@@ -12,21 +12,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { findGame, needsBetterLink, type GameCatalogueEntry } from '@airlink/games';
 import type { GameSessionRow } from '@airlink/db';
 import { areaColor, categoryColor, strings } from '@airlink/config';
-import {
-  Avatar,
-  Button,
-  Card,
-  Divider,
-  EmptyState,
-  Gap,
-  Label,
-  ListRow,
-  Row,
-  Screen,
-  SectionHeading,
-  StatusDot,
-  useTheme,
-} from '../../ui/index.js';
+import { GRID_WIDTH, Avatar, Button, Card, Divider, EmptyState, Gap, Label, ListRow, Row, Screen, SectionHeading, StatusDot, useReadableWidth, useTheme, SHEET_WIDTH } from '../../ui/index.js';
 import { selectConnected, useAppStore, type PeerView } from '../../state/index.js';
 import type { RootStackParams, TabParams } from '../../navigation/routes.js';
 import { useOptionalClient } from './useOptionalClient.js';
@@ -78,7 +64,6 @@ export function PlayScreen(): React.JSX.Element {
   const theme = useTheme();
   const navigation = useNavigation<PlayNavigation>();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const client = useOptionalClient();
 
   const connected = useAppStore(useShallow(selectConnected));
@@ -131,9 +116,11 @@ export function PlayScreen(): React.JSX.Element {
   );
   const slowLinkNote = useSlowLinkNote(highBandwidth);
 
-  const columns = width >= 700 ? 3 : 2;
   const gutter = theme.spacing.md;
-  const tileWidth = (width - theme.spacing.lg * 2 - gutter * (columns - 1)) / columns;
+  const gridWidth = useReadableWidth(theme.spacing.lg, GRID_WIDTH);
+  // About 170 pt a tile: two on an iPhone, four or five on an iPad or a Mac.
+  const columns = Math.min(5, Math.max(2, Math.floor((gridWidth + gutter) / (170 + gutter))));
+  const tileWidth = (gridWidth - gutter * (columns - 1)) / columns;
 
   const soloPeer = connected.length === 1 ? connected[0] ?? null : null;
 
@@ -184,7 +171,7 @@ export function PlayScreen(): React.JSX.Element {
   if (connected.length === 0) {
     return (
       <>
-        <Screen scroll style={topPadding}>
+        <Screen scroll style={topPadding} maxWidth={GRID_WIDTH}>
           <Label variant="largeTitle">{strings.play.title}</Label>
           <Gap size="lg" />
           {/* Half-played games belong here MORE than anywhere else: a friend
@@ -214,7 +201,7 @@ export function PlayScreen(): React.JSX.Element {
 
   return (
     <>
-      <Screen scroll style={topPadding}>
+      <Screen scroll style={topPadding} maxWidth={GRID_WIDTH}>
         <Label variant="largeTitle">{strings.play.title}</Label>
         <Gap size="lg" />
 
@@ -442,6 +429,9 @@ function PeerSheet({
           {
             backgroundColor: theme.colors.surface,
             borderTopLeftRadius: theme.radius.xl,
+            width: '100%',
+            maxWidth: SHEET_WIDTH,
+            alignSelf: 'center',
             borderTopRightRadius: theme.radius.xl,
             padding: theme.spacing.lg,
             paddingBottom: theme.spacing.xxl,

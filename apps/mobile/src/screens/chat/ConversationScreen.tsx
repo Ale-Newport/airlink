@@ -17,17 +17,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ConnectionState, screenText } from '@airlink/core';
 import { strings } from '@airlink/config';
 import type { Message } from '@airlink/db';
-import {
-  Avatar,
-  Button,
-  EmptyState,
-  Label,
-  StatusBanner,
-  StatusDot,
-  haptic,
-  useTheme,
-  type StatusTone,
-} from '../../ui/index.js';
+import { Avatar, Button, EmptyState, Label, StatusBanner, StatusDot, haptic, type StatusTone, useReadableInset, useTheme } from '../../ui/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { isOutgoing, isOwnReaction, type ConversationPage } from './chatCenter.js';
 import { useConversation } from './useChat.js';
@@ -68,6 +58,7 @@ type ConversationRoute = RouteProp<RootStackParams, 'Conversation'>;
 
 export function ConversationScreen(): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const route = useRoute<ConversationRoute>();
@@ -294,7 +285,7 @@ export function ConversationScreen(): React.JSX.Element {
             of range entirely gets no banner at all - the header already says
             so, and there would be nothing to tap. */}
         {peerId !== null && !isConnected && nearby ? (
-          <View style={{ paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.sm }}>
+          <View style={{ paddingHorizontal: inset, paddingTop: theme.spacing.sm }}>
             <StatusBanner
               tone="disconnected"
               title={chatCopy.nearbyNow(displayName)}
@@ -342,7 +333,7 @@ export function ConversationScreen(): React.JSX.Element {
             renderItem={renderItem}
             inverted
             contentContainerStyle={{
-              paddingHorizontal: theme.spacing.lg,
+              paddingHorizontal: inset,
               paddingVertical: theme.spacing.md,
             }}
             // Inverted: the end of the list is the oldest message, so this is
@@ -646,6 +637,7 @@ function Header({
  */
 function TypingIndicator({ name }: { name: string }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -667,7 +659,7 @@ function TypingIndicator({ name }: { name: string }): React.JSX.Element {
         flexDirection: 'row',
         alignItems: 'center',
         gap: theme.spacing.sm,
-        paddingHorizontal: theme.spacing.lg,
+        paddingHorizontal: inset,
         paddingBottom: theme.spacing.sm,
       }}
     >

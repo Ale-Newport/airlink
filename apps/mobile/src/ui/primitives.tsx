@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
@@ -28,6 +29,38 @@ import { haptic } from './haptics.js';
 // Layout
 // ---------------------------------------------------------------------------
 
+/**
+ * The widest a column of text and controls gets, in points.
+ *
+ * AirLink is one column on every device. On an iPad, a Mac, the open iPhone
+ * Duo or a wide Split View window, that column stays at a comfortable reading
+ * width and is centred, the way UIKit's readable content guide does it, rather
+ * than stretching rows and buttons edge to edge.
+ */
+export const READABLE_WIDTH = 680;
+
+/**
+ * Horizontal padding that keeps content within READABLE_WIDTH and never below
+ * `min`. Padding rather than a max-width wrapper, so a scroll view still
+ * scrolls when the finger is in the margin.
+ */
+export function useReadableInset(min: number, max: number = READABLE_WIDTH): number {
+  const { width } = useWindowDimensions();
+  return Math.max(min, Math.floor((width - max) / 2));
+}
+
+/** A grid of tiles may use more of a wide window than a column of text. */
+export const GRID_WIDTH = 1040;
+
+/** The widest a bottom sheet or dialog grows on iPad and Mac. */
+export const SHEET_WIDTH = 560;
+
+/** Width of the readable column for the current window. */
+export function useReadableWidth(min: number, max: number = READABLE_WIDTH): number {
+  const { width } = useWindowDimensions();
+  return width - useReadableInset(min, max) * 2;
+}
+
 export function Screen({
   children,
   scroll = false,
@@ -41,18 +74,22 @@ export function Screen({
    * without it the wordmark sits on top of the clock.
    */
   safeTop = true,
+  maxWidth = READABLE_WIDTH,
   style,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
   padded?: boolean;
   safeTop?: boolean;
+  /** Widest the content gets; GRID_WIDTH for screens that are mostly tiles. */
+  maxWidth?: number;
   style?: StyleProp<ViewStyle>;
 }): React.JSX.Element {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const inset = useReadableInset(theme.spacing.lg, maxWidth);
   const content: StyleProp<ViewStyle> = [
-    padded ? { paddingHorizontal: theme.spacing.lg } : null,
+    padded ? { paddingHorizontal: inset } : null,
     safeTop ? { paddingTop: insets.top + theme.spacing.sm } : null,
     { paddingBottom: insets.bottom + theme.spacing.lg },
     style,
@@ -134,6 +171,20 @@ export function Row({
 
 type TypeVariant = keyof typeof import('@airlink/config').typography;
 
+const FontScaleCapContext = createContext<number | undefined>(undefined);
+
+/**
+ * Caps how far Dynamic Type may grow the Labels inside it.
+ *
+ * Everywhere else text follows the iOS text size all the way up, and rows grow
+ * with it. A game board cannot: its cells, pips and score rows are laid out to
+ * fit the board, so inside one, text grows only to `max` times its size - the
+ * same trade the system makes for tab bars and toolbars.
+ */
+export function FontScaleCap({ max, children }: { max: number; children: React.ReactNode }): React.JSX.Element {
+  return <FontScaleCapContext.Provider value={max}>{children}</FontScaleCapContext.Provider>;
+}
+
 export function Label({
   children,
   variant = 'body',
@@ -163,6 +214,7 @@ export function Label({
   accessibilityLabel?: string;
 }): React.JSX.Element {
   const theme = useTheme();
+  const maxScale = useContext(FontScaleCapContext);
   const colorByTone = {
     primary: theme.colors.text,
     secondary: theme.colors.textSecondary,
@@ -176,6 +228,7 @@ export function Label({
     <Text
       style={[theme.typography[variant] as TextStyle, { color: colorByTone[tone] }, align ? { textAlign: align } : null, style]}
       numberOfLines={numberOfLines}
+      maxFontSizeMultiplier={maxScale}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
     >
@@ -388,7 +441,11 @@ export function Avatar({
         justifyContent: 'center',
       }}
     >
-      <Text style={{ fontSize: size * 0.38, fontWeight: '600', color: '#FFFFFF' }}>{initialsFor(name)}</Text>
+      {/* Sized to the circle, not to the text size: a larger initial would be
+          cut off by the circle rather than read more easily. */}
+      <Text allowFontScaling={false} style={{ fontSize: size * 0.38, fontWeight: '600', color: '#FFFFFF' }}>
+        {initialsFor(name)}
+      </Text>
     </View>
   );
 }

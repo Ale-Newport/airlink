@@ -2,7 +2,7 @@ import React from 'react';
 import { Modal, Pressable, View } from 'react-native';
 import { strings } from '@airlink/config';
 import type { Message } from '@airlink/db';
-import { Divider, Label, haptic, useTheme } from '../../ui/index.js';
+import { Divider, Label, haptic, useTheme, SHEET_WIDTH } from '../../ui/index.js';
 import { chatCopy } from './chatStrings.js';
 import { QUICK_REACTIONS } from './chatCenter.js';
 import { safetyCopy } from '../../safety/copy.js';
@@ -72,6 +72,9 @@ export function MessageActions({
             {
               backgroundColor: theme.colors.surface,
               borderTopLeftRadius: theme.radius.xl,
+              width: '100%',
+              maxWidth: SHEET_WIDTH,
+              alignSelf: 'center',
               borderTopRightRadius: theme.radius.xl,
               paddingHorizontal: theme.spacing.lg,
               paddingTop: theme.spacing.lg,

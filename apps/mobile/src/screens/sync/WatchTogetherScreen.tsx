@@ -25,7 +25,7 @@ import {
   type ContentDescriptor,
   type ContentIdentity,
 } from '@airlink/core';
-import { Label, haptic, useTheme, type StatusTone } from '../../ui/index.js';
+import { Label, haptic, type StatusTone, useReadableInset, useTheme } from '../../ui/index.js';
 import { selectPeer, useAppStore } from '../../state/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { PlayerOverlay, type SubtitleOption } from './PlayerOverlay.js';
@@ -100,6 +100,7 @@ export function WatchTogetherScreen(): React.JSX.Element {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height: windowHeight } = useWindowDimensions();
+  const inset = useReadableInset(theme.spacing.lg);
   const route = useRoute<RouteProp<RootStackParams, 'WatchTogether'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const peerKey = route.params.peerKey;
@@ -486,7 +487,7 @@ export function WatchTogetherScreen(): React.JSX.Element {
     peerName,
   });
 
-  const previewHeight = Math.round(((width - theme.spacing.lg * 2) * 9) / 16);
+  const previewHeight = Math.round(((width - inset * 2) * 9) / 16);
   /**
    * Where the picture lives: a 16:9 window while you are setting up, the whole
    * screen once you are watching.
@@ -499,8 +500,8 @@ export function WatchTogetherScreen(): React.JSX.Element {
   const surface: ViewStyle = {
     position: 'absolute',
     top: inPlayer ? 0 : insets.top + TOP_BAR_HEIGHT + theme.spacing.sm,
-    left: inPlayer ? 0 : theme.spacing.lg,
-    right: inPlayer ? 0 : theme.spacing.lg,
+    left: inPlayer ? 0 : inset,
+    right: inPlayer ? 0 : inset,
     height: inPlayer ? windowHeight : previewHeight,
     borderRadius: inPlayer ? 0 : theme.radius.lg,
     overflow: 'hidden',
@@ -651,7 +652,7 @@ export function WatchTogetherScreen(): React.JSX.Element {
           {/* The preview shows through this gap; it is drawn behind the chrome. */}
           {video ? <View style={{ height: theme.spacing.sm + previewHeight }} /> : null}
 
-          <View style={{ flex: 1, justifyContent: video ? 'flex-start' : 'center', padding: theme.spacing.lg }}>
+          <View style={{ flex: 1, justifyContent: video ? 'flex-start' : 'center', paddingVertical: theme.spacing.lg, paddingHorizontal: inset }}>
             <SetupPanel
               stage={stage}
               peerName={peerName}

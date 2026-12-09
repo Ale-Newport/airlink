@@ -2,7 +2,7 @@ import React, { useCallback, useEffect } from 'react';
 import { Modal, View } from 'react-native';
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import { strings } from '@airlink/config';
-import { Avatar, Button, Gap, Label, Row, useTheme } from '../../ui/index.js';
+import { Avatar, Button, Gap, Label, Row, useTheme, SHEET_WIDTH } from '../../ui/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { useInviteCentre, useNextInvite, type GameInviteRecord } from './inviteCentre.js';
 import { useOptionalClient } from './useOptionalClient.js';
@@ -86,6 +86,9 @@ export function GameInviteHost(): React.JSX.Element | null {
           {
             backgroundColor: theme.colors.surface,
             borderTopLeftRadius: theme.radius.xl,
+            width: '100%',
+            maxWidth: SHEET_WIDTH,
+            alignSelf: 'center',
             borderTopRightRadius: theme.radius.xl,
             padding: theme.spacing.lg,
             paddingBottom: theme.spacing.xxl,

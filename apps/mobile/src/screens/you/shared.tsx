@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PairingMethod, type TrustedPeer } from '@airlink/core';
 import { strings } from '@airlink/config';
-import { Card, Divider, Label, haptic, useTheme } from '../../ui/index.js';
+import { Card, Divider, Label, SHEET_WIDTH, haptic, useReadableInset, useTheme } from '../../ui/index.js';
 import { local } from './localStrings.js';
 
 /**
@@ -306,6 +306,11 @@ export function Sheet({
               paddingHorizontal: theme.spacing.lg,
               paddingTop: theme.spacing.lg,
               paddingBottom: insets.bottom + theme.spacing.lg,
+              // On iPad and Mac a sheet of choices is a column, not a banner
+              // across the whole window.
+              width: '100%',
+              maxWidth: SHEET_WIDTH,
+              alignSelf: 'center',
             },
             theme.shadows.sheet,
           ]}
@@ -354,6 +359,7 @@ export function PageModal({
 }): React.JSX.Element {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const inset = useReadableInset(theme.spacing.lg);
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: theme.colors.background, paddingTop: insets.top }}>
@@ -362,7 +368,7 @@ export function PageModal({
             flexDirection: 'row',
             alignItems: 'center',
             gap: theme.spacing.md,
-            paddingHorizontal: theme.spacing.lg,
+            paddingHorizontal: inset,
             paddingVertical: theme.spacing.md,
             borderBottomWidth: StyleSheet.hairlineWidth,
             borderBottomColor: theme.colors.separator,
@@ -387,7 +393,7 @@ export function PageModal({
         </View>
         <ScrollView
           contentContainerStyle={{
-            paddingHorizontal: theme.spacing.lg,
+            paddingHorizontal: inset,
             paddingTop: theme.spacing.lg,
             paddingBottom: insets.bottom + theme.spacing.xxl,
           }}

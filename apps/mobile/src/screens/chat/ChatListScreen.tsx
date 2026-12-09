@@ -8,19 +8,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useShallow } from 'zustand/react/shallow';
 import { ConnectionState } from '@airlink/core';
 import { strings } from '@airlink/config';
-import {
-  Avatar,
-  Button,
-  Divider,
-  EmptyState,
-  Gap,
-  Label,
-  SectionHeading,
-  StatusBarBackdrop,
-  StatusDot,
-  haptic,
-  useTheme,
-} from '../../ui/index.js';
+import { Avatar, Button, Divider, EmptyState, Gap, Label, SectionHeading, StatusBarBackdrop, StatusDot, haptic, useReadableInset, useTheme } from '../../ui/index.js';
 import { selectPeers, useAppStore, type PeerView } from '../../state/index.js';
 import type { RootStackParams, TabParams } from '../../navigation/routes.js';
 import type { ConversationSummary } from './chatCenter.js';
@@ -59,6 +47,7 @@ type Entry =
 
 export function ChatListScreen(): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<ChatListNavigation>();
   const { centre, conversations } = useConversations();
@@ -153,7 +142,7 @@ export function ChatListScreen(): React.JSX.Element {
         renderItem={renderItem}
         contentContainerStyle={{
           paddingTop: insets.top + theme.spacing.xl,
-          paddingHorizontal: theme.spacing.lg,
+          paddingHorizontal: inset,
           paddingBottom: theme.spacing.xxl,
           flexGrow: 1,
         }}
@@ -312,7 +301,7 @@ function UnreadBadge({ count }: { count: number }): React.JSX.Element {
     <View
       style={{
         minWidth: UNREAD_BADGE,
-        height: UNREAD_BADGE,
+        minHeight: UNREAD_BADGE,
         paddingHorizontal: theme.spacing.xs + 2,
         borderRadius: theme.radius.pill,
         backgroundColor: theme.colors.accent,

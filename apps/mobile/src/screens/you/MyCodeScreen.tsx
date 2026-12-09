@@ -1,11 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { AppState, useWindowDimensions, View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import QRCode from 'react-native-qrcode-svg';
 import { DEFAULT_PAIRING_CODE_MAX_AGE_MS, buildPairingCode } from '@airlink/core';
 import { colors, strings } from '@airlink/config';
-import { Avatar, Button, Card, EmptyState, Gap, Label, Screen, useTheme } from '../../ui/index.js';
+import { Avatar, Button, Card, EmptyState, Gap, Label, Screen, useReadableWidth, useTheme } from '../../ui/index.js';
 import { useClient } from '../../client/ClientProvider.js';
 import { selectProfile, useAppStore } from '../../state/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
@@ -41,7 +41,7 @@ export function MyCodeScreen(): React.JSX.Element {
   const client = useClient();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const profile = useAppStore(selectProfile);
-  const { width } = useWindowDimensions();
+  const column = useReadableWidth(theme.spacing.lg);
 
   const displayName = profile?.displayName ?? client.profile?.displayName ?? '';
   const peerId = profile?.peerId ?? client.profile?.peerId ?? null;
@@ -100,7 +100,7 @@ export function MyCodeScreen(): React.JSX.Element {
 
   // The QR itself is sized to the page rather than to a constant, so it stays
   // large on a small phone and does not become absurd on a tablet.
-  const available = width - theme.spacing.lg * 2 - theme.spacing.lg * 2;
+  const available = column - theme.spacing.lg * 2;
   const qrSize = Math.max(180, Math.min(available, 320));
 
   return (

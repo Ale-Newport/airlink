@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View, ty
 import { CHAT_LIMITS } from '@airlink/core';
 import { areaColor, areaColorMuted, strings } from '@airlink/config';
 import type { Message } from '@airlink/db';
-import { Icon, Label, haptic, useTheme, type IconName } from '../../ui/index.js';
+import { Icon, Label, haptic, type IconName, useReadableInset, useTheme } from '../../ui/index.js';
 import { audio } from '../../native/audio.js';
 import { isOutgoing } from './chatCenter.js';
 import {
@@ -94,6 +94,7 @@ export function Composer({
   onCancelReply: () => void;
 }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.md);
   const canSend = value.trim().length > 0;
 
   const [picking, setPicking] = useState<PickKind | null>(null);
@@ -237,7 +238,7 @@ export function Composer({
         borderTopWidth: StyleSheet.hairlineWidth,
         borderTopColor: theme.colors.separator,
         backgroundColor: theme.colors.surface,
-        paddingHorizontal: theme.spacing.md,
+        paddingHorizontal: inset,
         paddingTop: theme.spacing.sm,
         paddingBottom: theme.spacing.sm,
       }}

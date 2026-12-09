@@ -2,7 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { brand, strings } from '@airlink/config';
-import { Gap, Label, useTheme } from '../../ui/index.js';
+import { Gap, Label, useReadableInset, useTheme } from '../../ui/index.js';
 
 /**
  * The first thing anyone sees.
@@ -24,6 +24,7 @@ const POINT_STAGGER = 130;
 
 export function WelcomeStep({ width }: { width: number }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const points = strings.onboarding.welcomePoints;
   const lastIndex = points.length - 1;
 
@@ -33,7 +34,7 @@ export function WelcomeStep({ width }: { width: number }): React.JSX.Element {
         width,
         flex: 1,
         justifyContent: 'center',
-        paddingHorizontal: theme.spacing.lg,
+        paddingHorizontal: inset,
       }}
     >
       {/* The mark reads as a letterhead, so the accent is saved for the line

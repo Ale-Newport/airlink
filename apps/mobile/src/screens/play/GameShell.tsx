@@ -2,10 +2,13 @@ import React, { useCallback, useState } from 'react';
 import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { strings } from '@airlink/config';
-import { Button, Gap, Label, StatusBanner, useTheme } from '../../ui/index.js';
+import { GRID_WIDTH, Button, FontScaleCap, Gap, Label, StatusBanner, useReadableInset, useTheme } from '../../ui/index.js';
 import { LiveDot, MIN_TARGET } from './boardKit.js';
 import { playText } from './strings.js';
 import { safetyCopy } from '../../safety/copy.js';
+
+/** How far Dynamic Type may grow text on a board laid out to fit it. */
+const BOARD_TEXT_SCALE = 1.35;
 
 /**
  * The scene a game is played inside.
@@ -75,6 +78,8 @@ export function GameShell({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  // Header, banners and board share one column, as wide as a board can use.
+  const inset = useReadableInset(theme.spacing.lg, GRID_WIDTH);
   const [confirming, setConfirming] = useState(false);
   const [boardBox, setBoardBox] = useState<{ width: number; height: number } | null>(null);
 
@@ -85,7 +90,7 @@ export function GameShell({
   }, [onExit]);
 
   const fallbackBox = {
-    width: width - theme.spacing.lg * 2,
+    width: width - inset * 2,
     height: Math.max(240, height - insets.top - insets.bottom - 200),
   };
 
@@ -104,7 +109,7 @@ export function GameShell({
           flexDirection: 'row',
           alignItems: 'center',
           gap: theme.spacing.md,
-          paddingHorizontal: theme.spacing.lg,
+          paddingHorizontal: inset,
           paddingVertical: theme.spacing.sm,
         }}
       >
@@ -168,7 +173,7 @@ export function GameShell({
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            paddingHorizontal: theme.spacing.lg,
+            paddingHorizontal: inset,
             paddingBottom: theme.spacing.xs,
           }}
         >
@@ -182,7 +187,7 @@ export function GameShell({
       ) : null}
 
       {live ? null : (
-        <View style={{ paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.sm }}>
+        <View style={{ paddingHorizontal: inset, paddingBottom: theme.spacing.sm }}>
           <StatusBanner
             tone="connecting"
             title={strings.connection.reconnecting}
@@ -191,7 +196,7 @@ export function GameShell({
         </View>
       )}
 
-      {banner ? <View style={{ paddingHorizontal: theme.spacing.lg }}>{banner}</View> : null}
+      {banner ? <View style={{ paddingHorizontal: inset }}>{banner}</View> : null}
 
       {/*
         The board's box, measured rather than assumed.
@@ -200,7 +205,7 @@ export function GameShell({
         space on THIS phone, in THIS orientation, with THIS banner showing.
       */}
       <View
-        style={{ flex: 1, paddingHorizontal: theme.spacing.lg, justifyContent: 'center' }}
+        style={{ flex: 1, paddingHorizontal: inset, justifyContent: 'center' }}
         onLayout={(event) => {
           const { width: w, height: h } = event.nativeEvent.layout;
           setBoardBox((held) =>
@@ -210,7 +215,7 @@ export function GameShell({
           );
         }}
       >
-        {children(boardBox ?? fallbackBox)}
+        <FontScaleCap max={BOARD_TEXT_SCALE}>{children(boardBox ?? fallbackBox)}</FontScaleCap>
       </View>
 
       {/*
@@ -235,6 +240,9 @@ export function GameShell({
                 borderRadius: theme.radius.xl,
                 padding: theme.spacing.lg,
                 alignSelf: 'stretch',
+                // A dialog, not a banner: on an iPad or a Mac it keeps a dialog's width.
+                maxWidth: 420,
+                width: '100%',
               },
               theme.shadows.sheet,
             ]}

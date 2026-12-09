@@ -1,11 +1,11 @@
 import React, { useMemo } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ConnectionState } from '@airlink/core';
 import { allGames } from '@airlink/games';
 import { strings } from '@airlink/config';
-import { Avatar, Button, EmptyState, Gap, Label, Row, Screen, useTheme } from '../../ui/index.js';
+import { GRID_WIDTH, Avatar, Button, EmptyState, Gap, Label, Row, Screen, useReadableWidth, useTheme } from '../../ui/index.js';
 import { selectPeer, useAppStore } from '../../state/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { useOptionalClient } from './useOptionalClient.js';
@@ -28,7 +28,6 @@ export function GamePickerScreen(): React.JSX.Element {
   const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const { params } = useRoute<RouteProp<RootStackParams, 'GamePicker'>>();
-  const { width } = useWindowDimensions();
   const client = useOptionalClient();
 
   const peer = useAppStore(selectPeer(params.peerKey));
@@ -38,13 +37,15 @@ export function GamePickerScreen(): React.JSX.Element {
   const connected = handle?.session.state === ConnectionState.CONNECTED;
   const name = handle?.session.capabilities?.displayName || peer?.displayName || '';
 
-  const columns = width >= 700 ? 3 : 2;
   const gutter = theme.spacing.md;
-  const tileWidth = (width - theme.spacing.lg * 2 - gutter * (columns - 1)) / columns;
+  const gridWidth = useReadableWidth(theme.spacing.lg, GRID_WIDTH);
+  // About 170 pt a tile: two on an iPhone, four or five on an iPad or a Mac.
+  const columns = Math.min(5, Math.max(2, Math.floor((gridWidth + gutter) / (170 + gutter))));
+  const tileWidth = (gridWidth - gutter * (columns - 1)) / columns;
 
   if (!connected) {
     return (
-      <Screen safeTop={false} scroll>
+      <Screen safeTop={false} scroll maxWidth={GRID_WIDTH}>
         <Gap size="xl" />
         <EmptyState
           icon="signal"
@@ -57,7 +58,7 @@ export function GamePickerScreen(): React.JSX.Element {
   }
 
   return (
-    <Screen scroll>
+    <Screen scroll maxWidth={GRID_WIDTH}>
       <Gap size="lg" />
       <Row gap="md">
         <Avatar name={name} peerId={peer?.peerId ?? null} color={peer?.avatarColor ?? null} size={44} />

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, View } from 'react-native';
 import { avatarColorFor, strings } from '@airlink/config';
-import { Avatar, Gap, Label, useTheme } from '../../ui/index.js';
+import { Avatar, Gap, Label, useReadableInset, useTheme } from '../../ui/index.js';
 import { colorName } from './avatars.js';
 import { ColorPalette } from './ColorPalette.js';
 
@@ -35,6 +35,7 @@ export function AvatarStep({
   onSelect: (color: string | null) => void;
 }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const automatic = avatarColorFor(peerId ?? (name || 'you'));
   const shown = color ?? automatic;
 
@@ -50,7 +51,7 @@ export function AvatarStep({
       contentContainerStyle={{
         flexGrow: 1,
         justifyContent: 'center',
-        paddingHorizontal: theme.spacing.lg,
+        paddingHorizontal: inset,
         paddingVertical: theme.spacing.lg,
       }}
       showsVerticalScrollIndicator={false}

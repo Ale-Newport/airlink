@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { AccessibilityInfo, Platform, ScrollView, View } from 'react-native';
 import { strings } from '@airlink/config';
-import { Card, Gap, Label, StatusBanner, useTheme } from '../../ui/index.js';
+import { Card, Gap, Label, StatusBanner, useReadableInset, useTheme } from '../../ui/index.js';
 import { onboardingCopy } from './copy.js';
 
 /**
@@ -52,6 +52,7 @@ export function PermissionsStep({
   trouble: OnboardingTrouble | null;
 }): React.JSX.Element {
   const theme = useTheme();
+  const inset = useReadableInset(theme.spacing.lg);
   const cards = cardsFor(Platform.OS);
 
   /**
@@ -75,7 +76,7 @@ export function PermissionsStep({
       contentContainerStyle={{
         flexGrow: 1,
         justifyContent: 'center',
-        paddingHorizontal: theme.spacing.lg,
+        paddingHorizontal: inset,
         paddingVertical: theme.spacing.lg,
       }}
       showsVerticalScrollIndicator={false}

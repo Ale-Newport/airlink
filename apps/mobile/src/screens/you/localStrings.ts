@@ -25,7 +25,7 @@ export const local = {
   },
 
   you: {
-    /** The navigator titles the Settings route "You"; the row needs its own word. */
+    /** The Settings row, and the title of the page it opens. */
     settings: 'Settings',
     yourCodeHint: 'Friends who scan your code can find you again anywhere.',
     developerModeOn: 'Developer mode is on.',
