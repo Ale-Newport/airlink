@@ -32,9 +32,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+      # The repository allows only GitHub-owned and a few listed actions, so
+      # Deno comes from its official npm package (denoland/deno), pinned.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          deno-version: v2.x
+          node-version: 24
+      - run: npm install --global deno@2.9.6
       - run: deno lint supabase/
       - run: deno check supabase/functions/*/index.ts supabase/scripts/*.ts supabase/tests/e2e.ts
       - run: deno test --allow-env supabase/tests/unit/
@@ -49,9 +52,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+      # The Supabase CLI from its official npm package (supabase/cli), pinned.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          version: 3.5.0
+          node-version: 24
+      - run: npm install --global supabase@3.5.0
       # Postgres only (no API, auth or functions): applies the migrations.
       - run: supabase db start
       - run: supabase test db
