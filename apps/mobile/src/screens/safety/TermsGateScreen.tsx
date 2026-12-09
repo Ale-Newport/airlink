@@ -6,8 +6,6 @@ import { Button, Gap, Label, Screen, haptic } from '../../ui/index.js';
 import { useClient, enterApp } from '../../client/ClientProvider.js';
 import { safetyCenterFor } from '../../safety/safetyCenter.js';
 import { safetyCopy } from '../../safety/copy.js';
-import { setAnalyticsEnabled } from '../../telemetry/analytics.js';
-import { setDiagnosticsEnabled } from '../../telemetry/diagnostics.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { TermsAgreement, type TermsChoices } from './TermsAgreement.js';
 
@@ -19,14 +17,12 @@ import { TermsAgreement, type TermsChoices } from './TermsAgreement.js';
 export function TermsGateScreen(): React.JSX.Element {
   const client = useClient();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const [choices, setChoices] = useState<TermsChoices>({ agreed: false, analytics: false, diagnostics: false });
+  const [choices, setChoices] = useState<TermsChoices>({ agreed: false });
   const [busy, setBusy] = useState(false);
 
   const accept = async (): Promise<void> => {
     if (!choices.agreed || busy) return;
     setBusy(true);
-    if (choices.diagnostics) setDiagnosticsEnabled(true);
-    if (choices.analytics) setAnalyticsEnabled(true);
     safetyCenterFor(client).acceptTerms();
     haptic('success');
     navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });

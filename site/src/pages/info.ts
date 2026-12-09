@@ -223,7 +223,6 @@ export function supportPage(): Page {
       `<ul>
 <li>${link('/settings/', 'What each part of Settings does')}</li>
 <li>${link('/faq/', 'Frequently asked questions')}</li>
-<li>${link('/privacy-choices/', 'Analytics and crash reports')}</li>
 <li>${link('/data-deletion/', 'Deleting your data')}</li>
 <li>${link('/report/', 'Reporting someone')}</li>
 </ul>`,
@@ -304,61 +303,13 @@ export function faqPage(): Page {
   };
 }
 
-export function privacyChoicesPage(): Page {
-  return {
-    path: 'privacy-choices/',
-    section: 'safety',
-    title: 'Privacy choices in AirLink: analytics and crash reports',
-    description:
-      'AirLink’s anonymous usage analytics and crash reports are off by default. What they are, how to turn them on or off in Settings, and how to delete your data.',
-    inSitemap: true,
-    body: doc({
-      title: 'Your privacy choices',
-      lede: 'AirLink works fully with nothing switched on. Two things are optional, and both start off.',
-      toc: [
-        { id: 'optional', label: 'What is optional' },
-        { id: 'change', label: 'Change your choices' },
-        { id: 'never', label: 'What is never collected' },
-        { id: 'delete', label: 'Delete your data' },
-      ],
-      content: [
-        section(
-          'optional',
-          'What is optional',
-          `<dl class="choices">
-<div><dt>${icon('chart')}Anonymous usage analytics</dt><dd><p>Off until you turn it on. If you do, AirLink sends anonymous information about how the app is used, through PostHog, to help decide what to improve.</p></dd></div>
-<div><dt>${icon('bug')}Crash reports</dt><dd><p>Off until you turn it on. If you do, AirLink sends a report through Sentry when the app crashes or hits an error, so it can be fixed.</p></dd></div>
-</dl>
-<p>Either is sent only when your phone has internet. The ${link('/privacy/', 'privacy policy')} has the details.</p>`,
-        ),
-        section(
-          'change',
-          'Change your choices',
-          `<ol class="steps">
-<li>Open AirLink and go to Settings.</li>
-<li>Usage analytics are under Privacy &amp; Analytics; crash reports are under Diagnostics.</li>
-<li>Switch either on or off.</li>
-</ol>
-<p>Turning a switch off stops anything new from being sent. ${link('/settings/', 'More about Settings')}</p>`,
-        ),
-        section(
-          'never',
-          'What is never collected',
-          `<p>Your messages, photos, voice notes, files and games travel only between the two phones involved, encrypted end to end. AirLink has no account, so there is no profile, phone number or email address to collect.</p>`,
-        ),
-        section('delete', 'Delete your data', `<p>See ${link('/data-deletion/', 'Data deletion')} for removing everything from your phone, and for asking us to delete a report or analytics data.</p>`),
-      ].join('\n'),
-    }),
-  };
-}
-
 export function dataDeletionPage(): Page {
   return {
     path: 'data-deletion/',
     section: 'safety',
     title: 'Delete your AirLink data',
     description:
-      'How to delete AirLink data from your iPhone with Delete local data or by deleting the app, and how to ask for moderation reports to be deleted by email with your report reference.',
+      'How to delete AirLink data from your iPhone with Delete All Data on This Phone or by deleting the app, and how to ask for moderation reports to be deleted by email with your report reference.',
     inSitemap: true,
     body: doc({
       title: 'Delete your data',
@@ -366,7 +317,6 @@ export function dataDeletionPage(): Page {
       toc: [
         { id: 'phone', label: 'On your phone' },
         { id: 'reports', label: 'Reports and blocks' },
-        { id: 'analytics', label: 'Analytics and crash reports' },
         { id: 'kept', label: 'What may be kept' },
       ],
       content: [
@@ -375,7 +325,7 @@ export function dataDeletionPage(): Page {
           'On your phone',
           `<p>Your profile, identity key, friends, conversations, files and settings are stored on your phone only. Two ways to remove them:</p>
 <ul>
-<li><strong>Delete local data.</strong> In AirLink, open Settings, then Data management, then Delete local data.</li>
+<li><strong>Delete All Data on This Phone.</strong> In AirLink, open Settings and scroll to Your Data.</li>
 <li><strong>Delete the app.</strong> Touch and hold AirLink on the Home Screen and choose Remove App, then Delete App.</li>
 </ul>
 <p>Messages and files you sent are also on the other person’s phone. Deleting yours does not delete their copy, because AirLink has no way to reach into someone else’s phone.</p>`,
@@ -384,11 +334,6 @@ export function dataDeletionPage(): Page {
           'reports',
           'Reports and blocks',
           `<p>Reports, from the app or from this website, and the notice AirLink sends when you block someone, are kept by the moderation service so they can be reviewed. The ${link('/privacy/', 'privacy policy')} lists exactly what they contain. To ask for a report to be deleted, email ${mailLink('AirLink data deletion request')} and include the report reference, which looks like <code>AL-7F3K-92QD</code>. You can find it in the app under Settings, Safety and My reports, or in the confirmation you saw on this website.</p>`,
-        ),
-        section(
-          'analytics',
-          'Analytics and crash reports',
-          `<p>These are only collected if you switched them on, and they are anonymous. Turn them off in Settings to stop them. To ask for what was already sent to be deleted, email ${mailLink('AirLink data deletion request')}.</p>`,
         ),
         section(
           'kept',
@@ -402,15 +347,11 @@ export function dataDeletionPage(): Page {
 
 export function settingsPage(): Page {
   const parts: [string, string, string][] = [
-    ['profile', 'Profile', '<p>Your name and colour: what people nearby see when they find you. Your name is only ever sent to the phone you connect to.</p>'],
-    ['appearance', 'Appearance', '<p>How AirLink looks on your phone.</p>'],
-    ['connection', 'Connection', `<p>How AirLink finds and connects to phones nearby. If the other phone does not appear, see ${link('/support/#connect', 'Support')}.</p>`],
-    [
-      'privacy-analytics',
-      'Privacy &amp; Analytics',
-      `<p>The switch for anonymous usage analytics. It is off until you turn it on. ${link('/privacy-choices/', 'What it sends')}</p>`,
-    ],
-    ['diagnostics', 'Diagnostics', `<p>The switch for crash reports, off until you turn it on. ${link('/privacy-choices/', 'More about crash reports')}</p>`],
+    ['profile', 'Your profile', '<p>Your name and colour: what people nearby see when they find you. Your name is only ever sent to the phone you connect to.</p>'],
+    ['notifications', 'Notifications', '<p>Whether AirLink tells you about new messages and game invitations while it is closed. Notifications are made on your phone; no push service is involved.</p>'],
+    ['history', 'History', '<p>Clear one conversation, or all of them, from this phone. The other person keeps their copy.</p>'],
+    ['appearance', 'Appearance', '<p>Automatic, Light or Dark.</p>'],
+    ['privacy', 'Privacy', `<p>The ${link('/privacy/', 'Privacy Policy')}. There is nothing to switch on or off: AirLink has no analytics, no crash reporting, no ads and no tracking.</p>`],
     [
       'safety',
       'Safety',
@@ -420,8 +361,9 @@ export function settingsPage(): Page {
 </ul>
 <p>${link('/safety/', 'How safety works')}</p>`,
     ],
-    ['legal', 'Legal', `<p>The ${link('/terms/', 'Terms of Use')}, ${link('/privacy/', 'Privacy Policy')} and ${link('/community-guidelines/', 'Community Guidelines')}, bundled in the app so you can read them with no internet.</p>`],
-    ['data', 'Data management', `<p>Clear conversations, or delete all of AirLink’s data from this phone with Delete local data. ${link('/data-deletion/', 'What gets deleted')}</p>`],
+    ['legal', 'Legal', `<p>The ${link('/terms/', 'Terms of Use')}, ${link('/privacy/', 'Privacy Policy')} and ${link('/community-guidelines/', 'Community Guidelines')}, bundled in the app so you can read them with no internet, and the open-source acknowledgements.</p>`],
+    ['data', 'Your data', `<p>Your AirLink ID, and Delete All Data on This Phone. ${link('/data-deletion/', 'What gets deleted')}</p>`],
+    ['support', 'Support', `<p>This website, the help pages and an email link to ${link('/contact/', 'support')}.</p>`],
     ['about', 'About', `<p>The version of AirLink you have. Include it when you ${link('/contact/', 'write to support')}.</p>`],
   ];
   return {
@@ -429,7 +371,7 @@ export function settingsPage(): Page {
     section: 'support',
     title: 'AirLink Settings explained, section by section',
     description:
-      'What each section of AirLink’s Settings does: Profile, Appearance, Connection, Privacy & Analytics, Diagnostics, Safety, Legal, Data management and About.',
+      'What each section of AirLink’s Settings does: Your profile, Notifications, History, Appearance, Privacy, Safety, Legal, Your data, Support and About.',
     inSitemap: true,
     body: doc({
       title: 'Settings, section by section',

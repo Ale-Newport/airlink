@@ -71,7 +71,7 @@ export const termsEn: LegalDocument = {
       heading: '7. Consequences of breaking these Terms',
       body: [
         'Depending on how serious the breach is, we may: warn you; suspend your identity for a period; permanently ban your identity; and report illegal content to the authorities. A serious breach, such as threats, hate speech or sexual content involving minors, leads to an immediate permanent ban.',
-        'If you believe a decision was wrong, email us with your report reference or your AirLink ID (shown in Settings → Data Management) and we will review it.',
+        'If you believe a decision was wrong, email us with your report reference or your AirLink ID (shown in Settings → Your Data) and we will review it.',
       ],
     },
     {
@@ -88,32 +88,26 @@ export const termsEn: LegalDocument = {
       ],
     },
     {
-      heading: '10. Optional services',
-      body: [
-        'If you turn them on in Settings, AirLink sends anonymous usage analytics and crash reports to help us improve it. Both are off unless you switch them on and can be switched off at any time. Details are in the Privacy Policy.',
-      ],
-    },
-    {
-      heading: '11. No warranty and limits of liability',
+      heading: '10. No warranty and limits of liability',
       body: [
         'AirLink is provided "as is". Radio conditions, other devices and the operating system are outside our control, so we cannot promise that a connection will always work, that every message will arrive, or that the filter will catch everything.',
         'To the extent the law allows, we are not liable for indirect or consequential loss, or for content sent by other users. Nothing in these Terms limits liability that cannot be limited by law, or your statutory rights as a consumer.',
       ],
     },
     {
-      heading: '12. Ending your use',
+      heading: '11. Ending your use',
       body: [
-        'You can stop using AirLink at any time and delete your data in Settings → Data Management, or by deleting the app. We can suspend or end your access if you break these Terms.',
+        'You can stop using AirLink at any time and delete your data in Settings → Your Data → Delete All Data on This Phone, or by deleting the app. We can suspend or end your access if you break these Terms.',
       ],
     },
     {
-      heading: '13. Changes to these Terms',
+      heading: '12. Changes to these Terms',
       body: [
         'When we change these Terms in a way that matters, the version date changes and AirLink asks you to accept the new version before you use its social features again. Past versions are listed in the changelog on our website.',
       ],
     },
     {
-      heading: '14. Law and contact',
+      heading: '13. Law and contact',
       body: [
         'These Terms are governed by the laws that apply to the developer\'s place of residence, without depriving you of the protection of mandatory consumer laws of the country where you live, whose courts you may also use.',
         `Questions, appeals or legal notices: [${EMAIL}](mailto:${EMAIL}).`,
@@ -170,7 +164,7 @@ export const privacyEn: LegalDocument = {
   lang: 'en',
   title: 'Privacy Policy',
   summary:
-    'AirLink has no accounts and no servers for your conversations. What you send goes straight to the person you chose. We only receive data when you report or block someone, and, if you switch them on, anonymous analytics and crash reports.',
+    'AirLink has no accounts and no servers for your conversations. What you send goes straight to the person you chose. We only receive data when you report or block someone. There are no analytics, no crash reporting, no ads and no tracking.',
   updated: UPDATED,
   sections: [
     {
@@ -186,7 +180,7 @@ export const privacyEn: LegalDocument = {
         '- your display name and avatar colour;',
         '- your identity key, kept in the iOS Keychain, from which your AirLink ID is derived;',
         '- your messages, photos, voice notes and files, your friends list, game history, blocked users, pending reports and settings.',
-        'Deleting the app, or using Settings → Data Management → Delete Local Data, removes them. iOS may keep Keychain items after the app is deleted; Delete Local Data removes the identity key too.',
+        'Deleting the app, or using Settings → Your Data → Delete All Data on This Phone, removes them. iOS may keep Keychain items after the app is deleted; Delete All Data on This Phone removes the identity key too.',
       ],
     },
     {
@@ -213,22 +207,7 @@ export const privacyEn: LegalDocument = {
       ],
     },
     {
-      heading: '6. Optional analytics (off unless you turn it on)',
-      body: [
-        'If you switch on "Share Usage Analytics", AirLink sends PostHog, our analytics provider, anonymous events about how the app is used: which screens and features are opened, which games are started and finished, whether connections succeed, and how long things take, together with a random installation identifier, the app version, the iOS version, the device model and the language.',
-        'Analytics never include your name, your AirLink ID, the names of people you meet, the content of anything you send, reports, contacts, Bluetooth identifiers or your location. Session recording and automatic capture of what you type are switched off, and the provider is asked not to record location from your IP address.',
-        'The legal basis is your consent, which you can withdraw at any time in Settings → Privacy; switching it off stops sending immediately and resets the random identifier. Analytics events are kept for up to 12 months.',
-      ],
-    },
-    {
-      heading: '7. Optional crash reports (off unless you turn it on)',
-      body: [
-        'If you switch on "Share Crash Reports", AirLink sends Sentry, our error-monitoring provider, technical reports when the app crashes, freezes or hits an error: the error and where in the code it happened, the device model, the iOS version, the app version, memory and battery state, and a trail of recent app events with no content in it.',
-        'Crash reports never include your messages, names, AirLink IDs, reports, photos or screenshots of the app. The legal basis is your consent, which you can withdraw in Settings → Privacy. Crash reports are kept for up to 90 days.',
-      ],
-    },
-    {
-      heading: '8. Permissions',
+      heading: '6. Permissions',
       body: [
         '- Bluetooth and Local Network: to find and talk to devices near you.',
         '- Camera: to scan a friend\'s QR code and take photos you choose to send.',
@@ -239,35 +218,33 @@ export const privacyEn: LegalDocument = {
       ],
     },
     {
-      heading: '9. Who processes data for us',
+      heading: '7. Who processes data for us',
       body: [
         '- Supabase (moderation service: reports, decisions, suspension list), hosted in the European Union.',
-        '- PostHog (optional analytics), EU cloud.',
-        '- Sentry (optional crash reports), EU data region.',
         'They process data only on our instructions. Notifications we receive about new reports contain only the reference and category, never the report content. We do not sell personal data, show ads, or track you across other apps or websites.',
       ],
     },
     {
-      heading: '10. Your rights',
+      heading: '8. Your rights',
       body: [
-        'You can ask us to access, correct or delete personal data we hold about you, to restrict or object to its use, or for a copy of it, and you can withdraw consent at any time. Because there are no accounts, include your AirLink ID (Settings → Data Management) or your report reference so that we can find it.',
+        'You can ask us to access, correct or delete personal data we hold about you, to restrict or object to its use, or for a copy of it. Because there are no accounts, include your AirLink ID (Settings → Your Data) or your report reference so that we can find it.',
         `Write to [${EMAIL}](mailto:${EMAIL}); we answer within one month. You can also complain to your data protection authority.`,
       ],
     },
     {
-      heading: '11. Children',
+      heading: '9. Children',
       body: [
         'AirLink is not directed to children under 13 and we do not knowingly collect their data. If you believe a child has sent us a report or other data, contact us and we will delete it.',
       ],
     },
     {
-      heading: '12. Security',
+      heading: '10. Security',
       body: [
         'Connections between devices use modern end-to-end encryption, and the first meeting is confirmed with a six-digit code or a QR code. Reports travel over HTTPS and are stored with access limited to the developer.',
       ],
     },
     {
-      heading: '13. Changes',
+      heading: '11. Changes',
       body: [
         'If this policy changes, the date above changes and the app tells you about anything significant. This policy always describes what the current version of the app does.',
       ],

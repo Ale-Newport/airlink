@@ -1,7 +1,7 @@
 import pkg from '../package.json';
 
 /**
- * What this build is, for reports, analytics and Settings → About.
+ * What this build is, for reports and Settings → About.
  *
  * `BUILD` must equal CURRENT_PROJECT_VERSION in the Xcode project;
  * __tests__/appInfo.test.ts fails when they drift, so a report never names a

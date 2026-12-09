@@ -17,8 +17,6 @@ import { Button, Gap, Label, Row, Screen, haptic, useTheme } from '../../ui/inde
 import { prepareCentres, useClient } from '../../client/ClientProvider.js';
 import { safetyCenterFor } from '../../safety/safetyCenter.js';
 import { safetyCopy } from '../../safety/copy.js';
-import { setAnalyticsEnabled, track } from '../../telemetry/analytics.js';
-import { setDiagnosticsEnabled } from '../../telemetry/diagnostics.js';
 import type { TermsChoices } from '../safety/TermsAgreement.js';
 import { TermsStep } from './TermsStep.js';
 import { AppPhase, useAppStore } from '../../state/index.js';
@@ -147,7 +145,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
    * may change once, rather than a spinner on a decorative screen.
    */
   const [peerId, setPeerId] = useState<string | null>(null);
-  const [terms, setTerms] = useState<TermsChoices>({ agreed: false, analytics: false, diagnostics: false });
+  const [terms, setTerms] = useState<TermsChoices>({ agreed: false });
 
   const name = normaliseName(rawName);
   const nameReady = isUsableName(rawName);
@@ -161,10 +159,6 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
     !terms.agreed ? Step.TERMS : nameReady ? Step.PERMISSIONS : Step.NAME,
     step,
   );
-
-  useEffect(() => {
-    track('onboarding_started', {});
-  }, []);
 
   // Set on the way in as well as cleared on the way out: an effect that only
   // ever writes `false` is permanently false after the first mount/unmount/
@@ -248,7 +242,6 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
       if (radiosUp) store.setRadios({ detail: null });
       store.setProfile(client.profile);
       store.setPhase(AppPhase.READY);
-      track('onboarding_completed', {});
       // Reset rather than navigate: there is no going back to a first run.
       navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
     },
@@ -286,11 +279,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
     // Recorded only now, with an identity to attach it to; nothing social
     // starts before this line.
     const safety = safetyCenterFor(client);
-    if (!safety.hasAcceptedTerms()) {
-      if (terms.diagnostics) setDiagnosticsEnabled(true);
-      if (terms.analytics) setAnalyticsEnabled(true);
-      safety.acceptTerms();
-    }
+    if (!safety.hasAcceptedTerms()) safety.acceptTerms();
     prepareCentres(client);
 
     try {

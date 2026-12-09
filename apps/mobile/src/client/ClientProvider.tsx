@@ -9,9 +9,6 @@ import { inviteCentreFor } from '../screens/play/inviteCentre.js';
 import { transferCenterFor } from '../screens/share/transferCenter.js';
 import { safetyCenterFor } from '../safety/safetyCenter.js';
 import { presentPeerName } from '../safety/present.js';
-import { initAnalytics, track } from '../telemetry/analytics.js';
-import { initDiagnostics, reportError } from '../telemetry/diagnostics.js';
-import { observeConnections } from '../telemetry/observe.js';
 import { APP_VERSION } from '../appInfo.js';
 import { applyAppearance, readAppearance } from '../settings/appearance.js';
 
@@ -31,7 +28,6 @@ export async function enterApp(instance: AirLinkClient): Promise<void> {
   // Radios come up only once there is an identity to advertise, so a first
   // launch never shows a permission prompt before the screen that explains it.
   await instance.start();
-  track('discovery_started', {});
 }
 
 /**
@@ -190,8 +186,6 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
         });
       }),
 
-      observeConnections(instance),
-
       instance.events.on('error', ({ message, fatal }) => {
         if (fatal) store.getState().setPhase(AppPhase.FAILED, message);
       }),
@@ -201,12 +195,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
       try {
         const { hasIdentity, hasProfile } = await instance.load();
         if (cancelled) return;
-        // Optional telemetry reads the person's stored choice; both stay off
-        // unless they switched them on.
         applyAppearance(readAppearance(instance.db.settings));
-        initDiagnostics(instance.db.settings);
-        initAnalytics(instance.db.settings);
-        track('app_opened', {});
         const safety = safetyCenterFor(instance);
         instance.sqliteTrust.setModerationCheck((peerId) => safety.isSuspended(peerId));
         // A key with no profile is not a first run - the identity, and therefore
@@ -227,7 +216,6 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
         }
         setClient(instance);
       } catch (err) {
-        reportError(err, 'startup');
         if (!cancelled) {
           store.getState().setPhase(AppPhase.FAILED, err instanceof Error ? err.message : String(err));
           setClient(instance);

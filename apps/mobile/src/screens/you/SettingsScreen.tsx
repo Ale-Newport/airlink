@@ -32,8 +32,8 @@ import { Chevron, Group, NavRow, Sheet, TextField, formatWhen } from './shared.j
 /**
  * Settings.
  *
- * Your name and look, notifications, history, appearance, the optional
- * telemetry choices, safety (blocked users, reports), the legal pages, your
+ * Your name and look, notifications, history, appearance, privacy,
+ * safety (blocked users, reports), the legal pages, your
  * data and support. Every row does something real in this build; nothing is
  * here to fill the page.
  *

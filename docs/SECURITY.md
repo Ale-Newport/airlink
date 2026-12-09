@@ -181,7 +181,7 @@ Every byte from a peer is untrusted, and the codebase is written that way:
 | | |
 |---|---|
 | Account required | none |
-| Data leaving the device | only what the user explicitly sends to a peer |
+| Data leaving the device | what the user sends to a peer; a safety report or block notice to the moderation service; a download of the signed suspension list |
 | Telemetry / analytics | none |
 | Location, contacts, phone number, email, advertising id | never collected |
 | Message content | stays in local SQLite |

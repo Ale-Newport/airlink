@@ -71,7 +71,7 @@ export const termsEs: LegalDocument = {
       heading: '7. Consecuencias del incumplimiento',
       body: [
         'Según la gravedad, podemos: avisarte; suspender tu identidad durante un tiempo; expulsarla de forma permanente; y denunciar el contenido ilegal ante las autoridades. Un incumplimiento grave, como amenazas, discurso de odio o contenido sexual con menores, supone la expulsión permanente inmediata.',
-        'Si crees que una decisión es errónea, escríbenos con la referencia de la denuncia o tu ID de AirLink (en Ajustes → Gestión de datos) y la revisaremos.',
+        'Si crees que una decisión es errónea, escríbenos con la referencia de la denuncia o tu ID de AirLink (en Ajustes → Your Data) y la revisaremos.',
       ],
     },
     {
@@ -88,32 +88,26 @@ export const termsEs: LegalDocument = {
       ],
     },
     {
-      heading: '10. Servicios opcionales',
-      body: [
-        'Si los activas en Ajustes, AirLink envía analítica de uso anónima e informes de fallos para ayudarnos a mejorarla. Ambos están desactivados salvo que los actives y puedes desactivarlos en cualquier momento. Los detalles están en la Política de privacidad.',
-      ],
-    },
-    {
-      heading: '11. Sin garantía y límites de responsabilidad',
+      heading: '10. Sin garantía y límites de responsabilidad',
       body: [
         'AirLink se ofrece «tal cual». Las condiciones de radio, los demás dispositivos y el sistema operativo escapan a nuestro control, así que no podemos garantizar que una conexión funcione siempre, que llegue cada mensaje ni que el filtro lo detecte todo.',
         'En la medida en que la ley lo permita, no respondemos de daños indirectos ni del contenido enviado por otros usuarios. Nada en estas Condiciones limita la responsabilidad que la ley no permite limitar ni tus derechos legales como consumidor.',
       ],
     },
     {
-      heading: '12. Fin del uso',
+      heading: '11. Fin del uso',
       body: [
-        'Puedes dejar de usar AirLink cuando quieras y borrar tus datos en Ajustes → Gestión de datos o eliminando la app. Podemos suspender o terminar tu acceso si incumples estas Condiciones.',
+        'Puedes dejar de usar AirLink cuando quieras y borrar tus datos en Ajustes → Your Data → Delete All Data on This Phone o eliminando la app. Podemos suspender o terminar tu acceso si incumples estas Condiciones.',
       ],
     },
     {
-      heading: '13. Cambios en estas Condiciones',
+      heading: '12. Cambios en estas Condiciones',
       body: [
         'Cuando cambiemos estas Condiciones de forma relevante, cambiará la fecha de versión y AirLink te pedirá que aceptes la nueva antes de volver a usar las funciones sociales. Las versiones anteriores figuran en el historial de cambios de nuestra web.',
       ],
     },
     {
-      heading: '14. Ley aplicable y contacto',
+      heading: '13. Ley aplicable y contacto',
       body: [
         'Estas Condiciones se rigen por la ley del lugar de residencia del desarrollador, sin privarte de la protección de las normas imperativas de consumo de tu país de residencia, cuyos tribunales también puedes utilizar.',
         `Preguntas, recursos o notificaciones legales: [${EMAIL}](mailto:${EMAIL}).`,
@@ -170,7 +164,7 @@ export const privacyEs: LegalDocument = {
   lang: 'es',
   title: 'Política de privacidad',
   summary:
-    'AirLink no tiene cuentas ni servidores para tus conversaciones. Lo que envías va directamente a la persona que eliges. Solo recibimos datos cuando denuncias o bloqueas a alguien y, si los activas, analítica anónima e informes de fallos.',
+    'AirLink no tiene cuentas ni servidores para tus conversaciones. Lo que envías va directamente a la persona que eliges. Solo recibimos datos cuando denuncias o bloqueas a alguien. No hay analítica, ni informes de fallos, ni publicidad, ni seguimiento.',
   updated: UPDATED,
   sections: [
     {
@@ -186,7 +180,7 @@ export const privacyEs: LegalDocument = {
         '- tu nombre visible y el color de tu avatar;',
         '- tu clave de identidad, guardada en el llavero de iOS, de la que se deriva tu ID de AirLink;',
         '- tus mensajes, fotos, notas de voz y archivos, tu lista de amigos, historial de partidas, usuarios bloqueados, denuncias pendientes y ajustes.',
-        'Al eliminar la app, o con Ajustes → Gestión de datos → Borrar datos locales, se eliminan. iOS puede conservar elementos del llavero tras borrar la app; Borrar datos locales también elimina la clave de identidad.',
+        'Al eliminar la app, o con Ajustes → Your Data → Delete All Data on This Phone, se eliminan. iOS puede conservar elementos del llavero tras borrar la app; Delete All Data on This Phone también elimina la clave de identidad.',
       ],
     },
     {
@@ -213,22 +207,7 @@ export const privacyEs: LegalDocument = {
       ],
     },
     {
-      heading: '6. Analítica opcional (desactivada salvo que la actives)',
-      body: [
-        'Si activas «Compartir analítica de uso», AirLink envía a PostHog, nuestro proveedor de analítica, eventos anónimos sobre el uso de la app: qué pantallas y funciones se abren, qué partidas se empiezan y terminan, si las conexiones funcionan y cuánto tardan las cosas, junto con un identificador aleatorio de instalación, la versión de la app, la versión de iOS, el modelo de dispositivo y el idioma.',
-        'La analítica nunca incluye tu nombre, tu ID de AirLink, los nombres de las personas que conoces, el contenido de lo que envías, denuncias, contactos, identificadores Bluetooth ni tu ubicación. La grabación de sesiones y la captura automática de lo que escribes están desactivadas, y se pide al proveedor que no deduzca la ubicación a partir de tu IP.',
-        'La base jurídica es tu consentimiento, que puedes retirar en cualquier momento en Ajustes → Privacidad; al desactivarlo deja de enviarse al instante y se reinicia el identificador aleatorio. Los eventos se conservan un máximo de 12 meses.',
-      ],
-    },
-    {
-      heading: '7. Informes de fallos opcionales (desactivados salvo que los actives)',
-      body: [
-        'Si activas «Compartir informes de fallos», AirLink envía a Sentry, nuestro proveedor de monitorización de errores, informes técnicos cuando la app se cierra, se bloquea o encuentra un error: el error y en qué parte del código ocurrió, el modelo de dispositivo, la versión de iOS y de la app, el estado de memoria y batería y un rastro de eventos recientes sin contenido.',
-        'Los informes de fallos nunca incluyen tus mensajes, nombres, IDs de AirLink, denuncias, fotos ni capturas de la app. La base jurídica es tu consentimiento, que puedes retirar en Ajustes → Privacidad. Se conservan un máximo de 90 días.',
-      ],
-    },
-    {
-      heading: '8. Permisos',
+      heading: '6. Permisos',
       body: [
         '- Bluetooth y red local: para encontrar dispositivos cercanos y comunicarse con ellos.',
         '- Cámara: para escanear el código QR de un amigo y hacer fotos que decidas enviar.',
@@ -239,35 +218,33 @@ export const privacyEs: LegalDocument = {
       ],
     },
     {
-      heading: '9. Quién trata datos por nosotros',
+      heading: '7. Quién trata datos por nosotros',
       body: [
         '- Supabase (servicio de moderación: denuncias, decisiones, lista de suspensiones), alojado en la Unión Europea.',
-        '- PostHog (analítica opcional), nube de la UE.',
-        '- Sentry (informes de fallos opcionales), región de datos de la UE.',
         'Solo tratan datos siguiendo nuestras instrucciones. Los avisos que recibimos sobre denuncias nuevas contienen solo la referencia y la categoría, nunca su contenido. No vendemos datos personales, no mostramos anuncios ni te rastreamos en otras apps o webs.',
       ],
     },
     {
-      heading: '10. Tus derechos',
+      heading: '8. Tus derechos',
       body: [
-        'Puedes pedirnos acceder, rectificar o suprimir los datos personales que tengamos sobre ti, limitar u oponerte a su uso, u obtener una copia, y puedes retirar tu consentimiento en cualquier momento. Como no hay cuentas, incluye tu ID de AirLink (Ajustes → Gestión de datos) o la referencia de tu denuncia para que podamos encontrarlos.',
+        'Puedes pedirnos acceder, rectificar o suprimir los datos personales que tengamos sobre ti, limitar u oponerte a su uso, u obtener una copia. Como no hay cuentas, incluye tu ID de AirLink (Ajustes → Your Data) o la referencia de tu denuncia para que podamos encontrarlos.',
         `Escribe a [${EMAIL}](mailto:${EMAIL}); respondemos en el plazo de un mes. También puedes reclamar ante tu autoridad de protección de datos (en España, la AEPD).`,
       ],
     },
     {
-      heading: '11. Menores',
+      heading: '9. Menores',
       body: [
         'AirLink no está dirigida a menores de 13 años y no recogemos sus datos a sabiendas. Si crees que un menor nos ha enviado una denuncia u otros datos, contacta con nosotros y los borraremos.',
       ],
     },
     {
-      heading: '12. Seguridad',
+      heading: '10. Seguridad',
       body: [
         'Las conexiones entre dispositivos usan cifrado moderno de extremo a extremo, y el primer encuentro se confirma con un código de seis cifras o un código QR. Las denuncias viajan por HTTPS y se guardan con acceso limitado al desarrollador.',
       ],
     },
     {
-      heading: '13. Cambios',
+      heading: '11. Cambios',
       body: [
         'Si esta política cambia, cambia la fecha de arriba y la app te avisa de cualquier cambio importante. Esta política describe siempre lo que hace la versión actual de la app.',
       ],

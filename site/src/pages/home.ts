@@ -181,10 +181,9 @@ function safety(): string {
 <ul>
 <li>${icon('lock')}<p><strong>No server in the middle.</strong> Messages, photos and moves go from one phone to the other, encrypted end to end.</p></li>
 <li>${icon('key')}<p><strong>No account.</strong> No phone number, no email, no password. Your identity is a key on your phone.</p></li>
-<li>${icon('chart')}<p><strong>Analytics off by default.</strong> Anonymous usage analytics only if you turn them on.</p></li>
-<li>${icon('bug')}<p><strong>Crash reports off by default.</strong> Sent only if you opt in, and you can change your mind in Settings.</p></li>
+<li>${icon('chart')}<p><strong>No analytics, no tracking.</strong> Nothing about how you use the app is collected, and there are no crash reports or ads.</p></li>
 </ul>
-<p class="ledger-links"><a href="${u('privacy/')}">Privacy policy</a><a href="${u('privacy-choices/')}">Privacy choices</a></p>
+<p class="ledger-links"><a href="${u('privacy/')}">Privacy policy</a><a href="${u('data-deletion/')}">Delete your data</a></p>
 </div>
 <div class="ledger-col">
 <h3>Safety</h3>

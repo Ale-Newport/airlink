@@ -1,16 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Linking, Switch } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { brand, siteUrl } from '@airlink/config';
-import { Gap, Label, SectionHeading, haptic, useTheme } from '../../ui/index.js';
+import { Gap, Label, SectionHeading, haptic } from '../../ui/index.js';
 import type { AirLinkClient } from '../../client/AirLinkClient.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { AppPhase, useAppStore } from '../../state/index.js';
 import { useSafety } from '../../safety/useSafety.js';
 import { legalTitle } from '../safety/LegalScreens.js';
-import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled } from '../../telemetry/analytics.js';
-import { diagnosticsAvailable, diagnosticsEnabled, setDiagnosticsEnabled } from '../../telemetry/diagnostics.js';
 import { readAppearance, setAppearance, type AppearanceMode } from '../../settings/appearance.js';
 import { eraseStoredFiles } from '../share/fileStore.js';
 import { APP_BUILD, APP_VERSION } from '../../appInfo.js';
@@ -27,11 +25,7 @@ export const settingsCopy = {
   appearance: { system: 'Automatic', light: 'Light', dark: 'Dark' } satisfies Record<AppearanceMode, string>,
   appearanceHint: 'Automatic follows the setting in iOS.',
   privacySection: 'PRIVACY',
-  analytics: 'Share Usage Analytics',
-  analyticsHint: 'Anonymous counts of which features and games are used. Never names, messages, IDs or locations.',
-  diagnostics: 'Share Crash Reports',
-  diagnosticsHint: 'Technical details when the app crashes or hits an error. Never message content.',
-  nothingCollected: 'This build collects no analytics or crash reports.',
+  nothingCollected: 'AirLink has no analytics, no crash reporting, no ads and no tracking.',
   safetySection: 'SAFETY',
   blockedUsers: 'Blocked Users',
   myReports: 'My Reports',
@@ -60,13 +54,10 @@ function open(url: string): void {
 }
 
 export function SettingsSections({ client }: { client: AirLinkClient }): React.JSX.Element {
-  const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const safety = useSafety();
   const peerId = client.profile?.peerId ?? null;
   const [mode, setMode] = useState<AppearanceMode>(() => readAppearance(client.db.settings));
-  const [analyticsOn, setAnalyticsOn] = useState(analyticsEnabled);
-  const [diagnosticsOn, setDiagnosticsOn] = useState(diagnosticsEnabled);
   const pending = safety.pendingCount();
 
   const chooseMode = useCallback(
@@ -87,8 +78,6 @@ export function SettingsSections({ client }: { client: AirLinkClient }): React.J
         onPress: () => {
           void (async () => {
             try {
-              setAnalyticsEnabled(false);
-              setDiagnosticsEnabled(false);
               safety.stop();
               await client.eraseEverything();
               await eraseStoredFiles();
@@ -106,9 +95,6 @@ export function SettingsSections({ client }: { client: AirLinkClient }): React.J
       },
     ]);
   }, [client, navigation, safety]);
-
-  const switchStyle = { false: theme.colors.separator, true: theme.colors.accent };
-  const showTelemetry = analyticsAvailable() || diagnosticsAvailable();
 
   return (
     <>
@@ -138,48 +124,9 @@ export function SettingsSections({ client }: { client: AirLinkClient }): React.J
 
       <Gap size="xl" />
       <SectionHeading>{settingsCopy.privacySection}</SectionHeading>
-      {showTelemetry ? (
-        <Group>
-          {analyticsAvailable() ? (
-            <NavRow
-              title={settingsCopy.analytics}
-              subtitle={settingsCopy.analyticsHint}
-              right={
-                <Switch
-                  value={analyticsOn}
-                  onValueChange={(on) => {
-                    setAnalyticsEnabled(on);
-                    setAnalyticsOn(on);
-                  }}
-                  trackColor={switchStyle}
-                  accessibilityLabel={settingsCopy.analytics}
-                />
-              }
-            />
-          ) : null}
-          {diagnosticsAvailable() ? (
-            <NavRow
-              title={settingsCopy.diagnostics}
-              subtitle={settingsCopy.diagnosticsHint}
-              right={
-                <Switch
-                  value={diagnosticsOn}
-                  onValueChange={(on) => {
-                    setDiagnosticsEnabled(on);
-                    setDiagnosticsOn(on);
-                  }}
-                  trackColor={switchStyle}
-                  accessibilityLabel={settingsCopy.diagnostics}
-                />
-              }
-            />
-          ) : null}
-        </Group>
-      ) : (
-        <Label variant="footnote" tone="secondary">
-          {settingsCopy.nothingCollected}
-        </Label>
-      )}
+      <Label variant="footnote" tone="secondary">
+        {settingsCopy.nothingCollected}
+      </Label>
       <Gap size="sm" />
       <Group>
         <NavRow title={legalTitle('privacy')} right={<Chevron />} onPress={() => navigation.navigate('Legal', { doc: 'privacy' })} />

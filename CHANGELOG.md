@@ -25,17 +25,17 @@ marketing version.
   alerts, admin console, and a signed suspension list every install honours.
 - **Game index** for every bundled game (web, JSON, CSV, PDF), a page per game
   and **universal links** that open the game in the app.
-- **Settings**: Appearance, Privacy (opt-in analytics and crash reports), Safety,
-  Legal, Acknowledgements, Your Data (Delete All Data on This Phone), Support.
+- **Settings**: Appearance, Privacy, Safety, Legal, Acknowledgements, Your Data
+  (Delete All Data on This Phone), Support.
 - **Official website** with support, privacy, terms, safety, FAQ and game pages;
   the live demo moves to `/airlink/demo/`.
-- Optional, off-by-default **PostHog** analytics and **Sentry** crash reports.
 
 ### Changed
 
 - "Pong" is now **Paddle Rally** (the game id is unchanged).
 - Permission and privacy wording no longer says nothing is ever sent to the
-  internet: reports, and opt-in telemetry, are.
+  internet: safety reports, and the suspension list, are. AirLink still has no
+  analytics, crash reporting, ads or tracking.
 - Build number 11.
 
 

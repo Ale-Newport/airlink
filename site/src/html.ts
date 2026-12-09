@@ -104,7 +104,6 @@ const ICONS: Record<string, string> = {
   filter: '<path d="M4 5.5h16l-6 7.5v5.5l-4 1.5v-7z"/>',
   terms: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/>',
   chart: '<path d="M4.5 19.5h15M7.5 16v-5M12 16V7M16.5 16v-8"/>',
-  bug: '<rect x="7.5" y="7.5" width="9" height="12" rx="4.5"/><path d="M12 7.5V5M9.5 5.5 8 4M14.5 5.5 16 4M4.5 12h3M16.5 12h3M5 17.5l2.5-1.5M19 17.5 16.5 16"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 5h3"/>',
   tablet: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M11 17h2"/>',
   laptop: '<rect x="5" y="5.5" width="14" height="10" rx="1.5"/><path d="M3 18.5h18"/>',

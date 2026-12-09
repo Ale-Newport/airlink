@@ -30,8 +30,6 @@ export type RootStackParams = {
     name: string;
     peerKey?: string;
     content?: { kind: 'message' | 'name' | 'game' | 'profile' | 'none'; text?: string; sentAt?: number };
-    /** Where the report was opened from, for analytics. */
-    from?: string;
   };
   BlockedUsers: undefined;
   MyReports: undefined;

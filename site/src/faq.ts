@@ -67,12 +67,12 @@ export const FAQ_GROUPS: readonly { readonly title: string; readonly id: string;
       {
         q: 'Does AirLink collect data about me?',
         a: [
-          'Your chats, photos, games and files stay on the two phones involved; there is no AirLink server they go through. Anonymous usage analytics and crash reports are off unless you turn them on. See [Privacy choices](/privacy-choices/) and the [privacy policy](/privacy/).',
+          'Your chats, photos, games and files stay on the two phones involved; there is no AirLink server they go through. AirLink has no analytics and no crash reporting. We only receive what you send us when you report or block someone. See the [privacy policy](/privacy/).',
         ],
       },
       {
         q: 'How do I delete my data?',
-        a: ['Use Delete local data in Settings, or delete the app. If you sent a report to moderation, you can ask for it to be deleted by email. Details are on [Data deletion](/data-deletion/).'],
+        a: ['Use Delete All Data on This Phone in Settings → Your Data, or delete the app. If you sent a report to moderation, you can ask for it to be deleted by email. Details are on [Data deletion](/data-deletion/).'],
       },
     ],
   },

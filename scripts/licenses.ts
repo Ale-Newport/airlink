@@ -107,9 +107,9 @@ for (const [licence, entries] of Object.entries(byLicence)) {
     if (entry.name.startsWith('@airlink/')) continue; // our own workspace packages
     entry.versions.forEach((version, i) => {
       const dir = installed.get(`${entry.name}@${version}`) ?? entry.paths[i] ?? entry.paths[0];
-      // Platform-specific binaries (a package declaring `os` or `cpu`, such as
-      // @sentry/cli-darwin) are tools for the machine running the build, differ
-      // between macOS and Linux, and never ship inside the app.
+      // Platform-specific binaries (a package declaring `os` or `cpu`) are
+      // tools for the machine running the build, differ between macOS and
+      // Linux, and never ship inside the app.
       if (isPlatformBinary(dir)) return;
       rows.push({ name: entry.name, version, license: entry.license || licence, url: repositoryUrl(dir, entry.homepage) });
     });

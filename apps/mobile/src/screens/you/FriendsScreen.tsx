@@ -294,7 +294,6 @@ export function FriendsScreen(): React.JSX.Element {
                   peerId: friend.peerId,
                   name: friend.displayName,
                   content: { kind: 'profile' },
-                  from: 'friends',
                 }),
               );
           }}

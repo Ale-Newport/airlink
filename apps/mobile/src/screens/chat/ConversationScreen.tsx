@@ -35,7 +35,6 @@ import { useClient } from '../../client/ClientProvider.js';
 import { safetyCenterFor } from '../../safety/safetyCenter.js';
 import { confirmBlock, showSafetyMenu, type ReportTarget } from '../../safety/actions.js';
 import { safetyCopy } from '../../safety/copy.js';
-import { trackFeature } from '../../telemetry/analytics.js';
 import { MessageBubble, type AttachmentView, type BubbleRow } from './MessageBubble.js';
 import type { OutgoingAttachment } from './attachments.js';
 import { Composer } from './Composer.js';
@@ -152,7 +151,6 @@ export function ConversationScreen(): React.JSX.Element {
     }
     setDraft('');
     setReplyTo(null);
-    trackFeature('chat_message');
     haptic('impactLight');
     // The list is inverted, so the newest message is at offset zero.
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -182,7 +180,6 @@ export function ConversationScreen(): React.JSX.Element {
         name: target.name,
         peerKey: liveKey,
         ...(target.content ? { content: target.content } : {}),
-        from: 'conversation',
       });
     },
     [navigation, liveKey],

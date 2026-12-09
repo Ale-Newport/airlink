@@ -35,8 +35,8 @@ play chess, and watch the same film in step for the whole flight.
 
 Your conversations never touch the internet. There is no account and no cloud —
 not as a fallback, not for sign-in. The only things that ever go online are a
-safety report you choose to send, and — only if you switch them on — anonymous
-usage analytics and crash reports.
+safety report you choose to send and the signed list of suspended identities.
+There are no analytics, no crash reporting, no ads and no tracking.
 
 | | |
 |---|---|
@@ -259,7 +259,6 @@ reason. [`docs/GAMES.md`](docs/GAMES.md).
 | [TESTING.md](docs/TESTING.md) | How to test a P2P app without two phones |
 | [APP_STORE.md](docs/APP_STORE.md) | Shipping it: submission, export compliance, and the two guidelines most likely to reject a P2P app |
 | [moderation/](docs/moderation/BACKEND.md) | The moderation backend, runbook and incident response |
-| [analytics/](docs/analytics/POSTHOG_SETUP.md) | Opt-in analytics ([PostHog](docs/analytics/POSTHOG_SETUP.md)) and crash reports ([Sentry](docs/analytics/SENTRY_SETUP.md)) |
 | [WEBSITE.md](docs/WEBSITE.md) | The official website: build, test, deploy |
 | [testing/](docs/testing/TEST_REPORT.md) | Test report and the physical-device test plan |
 

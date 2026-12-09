@@ -30,7 +30,6 @@ export const MAIN_PAGES = [
   'support/',
   'contact/',
   'faq/',
-  'privacy-choices/',
   'data-deletion/',
   'settings/',
   'licenses/',

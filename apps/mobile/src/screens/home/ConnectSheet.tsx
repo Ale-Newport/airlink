@@ -293,7 +293,6 @@ export function ConnectSheet(): React.JSX.Element {
                       name: target.name,
                       peerKey,
                       content: { kind: 'name', text: view.displayName },
-                      from: 'nearby',
                     }),
                   () => navigation.goBack(),
                 );

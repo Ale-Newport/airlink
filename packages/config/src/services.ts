@@ -3,15 +3,14 @@
  *
  * Everything here is a PUBLIC value designed to ship inside an app or a web
  * page: a Supabase project URL and anon key (row-level security does the
- * protecting), a PostHog project key (write-only) and a Sentry DSN (write-only).
+ * protecting). AirLink has no analytics and no crash-reporting service.
  * No secret, token or service-role key belongs in this file or in this
  * repository - those live in the Supabase project's secrets and in CI secrets.
  *
- * An empty value switches that service off. The app is built to work with all
- * of them empty: chat, games and transfers never need the internet, and nothing
+ * An empty value switches that service off. The app is built to work with
+ * them empty: chat, games and transfers never need the internet, and nothing
  * below is on the path of anything a person does with a friend nearby.
- * See docs/analytics/POSTHOG_SETUP.md, docs/analytics/SENTRY_SETUP.md and
- * docs/moderation/BACKEND.md for how to fill them in.
+ * See docs/moderation/BACKEND.md for how to fill them in.
  */
 export const services = {
   /**
@@ -29,16 +28,6 @@ export const services = {
      * any source.
      */
     listPublicKey: '',
-  },
-  /** Product analytics. Only used after the person opts in. */
-  posthog: {
-    apiKey: '',
-    /** EU cloud by default; https://us.i.posthog.com for a US project. */
-    host: 'https://eu.i.posthog.com',
-  },
-  /** Crash and error reports. Only used after the person opts in. */
-  sentry: {
-    dsn: '',
   },
 } as const;
 

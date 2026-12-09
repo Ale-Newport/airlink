@@ -1,5 +1,5 @@
 /**
- * The build number shown in Settings and sent with reports and crash reports
+ * The build number shown in Settings and sent with reports
  * is the one Xcode stamps on the binary. If the two disagree, a report from
  * build 12 is filed under 11 and the moderation team chases the wrong build.
  */

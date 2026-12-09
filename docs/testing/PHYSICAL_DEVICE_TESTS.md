@@ -23,5 +23,4 @@ Things a simulator cannot prove: radios, the Keychain across reinstalls, interru
 | 17 | VoiceOver | Onboarding, Report, Blocked Users, a turn-based game | Every control has a label; focus order is logical |
 | 18 | Dark/Light | Settings → Appearance each option | Applies immediately and after restart |
 | 19 | Delete All Data | Settings → Your Data → Delete | Returns to Welcome; AirLink ID differs after onboarding; friends gone |
-| 20 | Telemetry | Opt in to both (if keys set); play a game; Developer Mode → Send Test Crash Report | Events in PostHog without names/messages; test event in Sentry with right release |
-| 21 | iPad (if available) | Install on an iPad | Runs in iPhone compatibility mode; no crash at launch, onboarding, Play |
+| 20 | iPad (if available) | Install on an iPad | Runs in iPhone compatibility mode; no crash at launch, onboarding, Play |

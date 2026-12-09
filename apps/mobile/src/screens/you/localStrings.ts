@@ -151,7 +151,7 @@ export const local = {
       'No account, no sign-in, no password.',
       'No server in between: messages, photos and games go straight from phone to phone.',
       'No location, no contacts, no phone number, no email.',
-      'No advertising identifier and no tracking. Usage analytics and crash reports are off unless you turn them on in Settings.',
+      'No advertising identifier, no tracking, no analytics and no crash reporting.',
       'Only what you choose to report is sent to the AirLink moderation team.',
     ],
     identityTitle: 'HOW YOU ARE IDENTIFIED',

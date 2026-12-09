@@ -45,4 +45,3 @@ Screenshots: `evidence/iPhone-17-Pro-launch.png`, `evidence/iPad-Air-11-inch-M3-
 
 - Real radios (Bluetooth, peer-to-peer Wi-Fi), interruptions, VoiceOver, Dynamic Type extremes on hardware — `PHYSICAL_DEVICE_TESTS.md`.
 - Hosted Supabase project, real email/ntfy alerts, admin sign-in against production — not deployed (no project yet).
-- PostHog and Sentry against real projects — no keys configured.

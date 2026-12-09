@@ -22,7 +22,6 @@ import { rendererFor } from './games/index.js';
 import { useOptionalClient } from './useOptionalClient.js';
 import { safetyCenterFor } from '../../safety/safetyCenter.js';
 import { showSafetyMenu } from '../../safety/actions.js';
-import { track } from '../../telemetry/analytics.js';
 
 /**
  * The room.
@@ -74,44 +73,13 @@ export function GameRoomScreen(): React.JSX.Element {
    */
   const rematching = useRef(false);
 
-  /**
-   * Game analytics: started, completed or abandoned, with the game's id and
-   * mode and how long it lasted. Never the moves, never the other player.
-   */
-  const startedAt = useRef<number | null>(null);
-  const finished = useRef(false);
-  const gameMode = entry?.definition.mode ?? 'turn';
-  useEffect(() => {
-    track('game_opened', { game_id: params.gameId, game_mode: gameMode });
-    // Once per room; the id and mode do not change while it is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    if (room.phase === RoomPhase.PLAYING && startedAt.current === null) {
-      startedAt.current = Date.now();
-      track('game_started', { game_id: params.gameId, game_mode: gameMode });
-      track('multiplayer_session_started', { game_id: params.gameId });
-    }
-    if ((room.phase === RoomPhase.ENDED || room.phase === RoomPhase.LEFT) && startedAt.current !== null && !finished.current) {
-      finished.current = true;
-      const duration_ms = Date.now() - startedAt.current;
-      const outcome = room.phase === RoomPhase.LEFT ? 'opponent_left' : room.status?.kind ?? 'ended';
-      track('game_completed', { game_id: params.gameId, game_mode: gameMode, outcome, duration_ms });
-      track('multiplayer_session_completed', { game_id: params.gameId, outcome, duration_ms });
-    }
-  }, [room.phase, room.status, params.gameId, gameMode]);
-
   useEffect(
     () =>
       navigation.addListener('beforeRemove', () => {
-        if (startedAt.current !== null && !finished.current) {
-          finished.current = true;
-          track('game_abandoned', { game_id: params.gameId, duration_ms: Date.now() - startedAt.current });
-        }
         if (rematching.current) return;
         leaveRef.current();
       }),
-    [navigation, params.gameId],
+    [navigation],
   );
 
   const leave = useCallback(() => navigation.goBack(), [navigation]);
@@ -129,7 +97,6 @@ export function GameRoomScreen(): React.JSX.Element {
           name: target.name,
           peerKey: params.peerKey,
           content: { kind: 'game', text: entry?.definition.name ?? params.gameId },
-          from: 'game',
         }),
       leave,
     );

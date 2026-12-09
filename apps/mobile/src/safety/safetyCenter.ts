@@ -29,9 +29,7 @@ import {
 import { TERMS_VERSION, isConfigured, services } from '@airlink/config';
 import type { AirLinkClient } from '../client/AirLinkClient.js';
 import { APP_BUILD, APP_VERSION } from '../appInfo.js';
-import { track } from '../telemetry/analytics.js';
 import { AppPhase, useAppStore } from '../state/index.js';
-import { reportError } from '../telemetry/diagnostics.js';
 
 const TERMS_KEY = 'safety.terms';
 const REPORTS_KEY = 'safety.reports';
@@ -99,7 +97,6 @@ export class SafetyCenter {
 
   acceptTerms(now = Date.now()): void {
     this.client.db.settings.setJson(TERMS_KEY, { version: TERMS_VERSION, acceptedAt: now }, now);
-    track('terms_accepted', { terms_version: TERMS_VERSION });
     this.emit();
   }
 
@@ -161,13 +158,12 @@ export class SafetyCenter {
     this.client.trustStore.block(peerId);
     try {
       this.client.db.messages.hideFromSender(peerId, 'blocked');
-    } catch (error) {
-      reportError(error, 'safety.block.hide');
+    } catch {
+      // Best effort: the block itself is already stored.
     }
     if (peerKey) this.hiddenKeys.add(peerKey);
     void this.client.disconnect(peerKey ?? peerId).catch(() => undefined);
     this.enqueue({ kind: 'block', category: 'blocked', subjectPeerId: peerId, subjectName: displayName });
-    track('user_blocked', {});
     this.emit();
   }
 
@@ -175,8 +171,8 @@ export class SafetyCenter {
     this.client.trustStore.unblock(peerId);
     try {
       this.client.db.messages.unhideFromSender(peerId);
-    } catch (error) {
-      reportError(error, 'safety.unblock.unhide');
+    } catch {
+      // Best effort: the unblock itself is already stored.
     }
     this.emit();
   }
@@ -218,8 +214,8 @@ export class SafetyCenter {
         identityPublic: new Uint8Array(0),
         now: Date.now(),
       });
-    } catch (error) {
-      reportError(error, 'safety.block.row');
+    } catch {
+      // Best effort: the trust store already refuses this peer.
     }
   }
 
@@ -235,7 +231,6 @@ export class SafetyCenter {
       ...(input.description ? { description: input.description } : {}),
       ...(input.content ? { content: input.content } : {}),
     });
-    track('report_submitted', { category: input.category, content_kind: input.content?.kind ?? 'none' });
     return stored;
   }
 
@@ -329,7 +324,6 @@ export class SafetyCenter {
         } else if (outcome.kind === 'rejected') {
           row.status = 'rejected';
           row.body = null;
-          reportError(new Error(`moderation report rejected: ${outcome.status}`), 'safety.report.rejected');
         }
         this.writeReports(all);
         this.emit();
@@ -411,9 +405,8 @@ export class SafetyCenter {
         if (handle.peerId && this.isSuspended(handle.peerId)) void this.client.disconnect(handle.peerId);
       }
       this.emit();
-    } catch (error) {
-      // Offline is the normal case. Nothing to tell anybody.
-      if (!(error instanceof TypeError)) reportError(error, 'safety.suspensions.refresh');
+    } catch {
+      // Offline is the normal case; the next refresh tries again.
     }
   }
 

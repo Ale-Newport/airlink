@@ -47,7 +47,6 @@ const T = {
     contact: 'Contact',
     report: 'Report a problem',
     guidelines: 'Community guidelines',
-    choices: 'Privacy choices',
     deletion: 'Data deletion',
     terms: 'Terms of use',
     privacy: 'Privacy policy',
@@ -78,7 +77,6 @@ const T = {
     contact: 'Contacto',
     report: 'Denunciar un problema',
     guidelines: 'Normas de la comunidad',
-    choices: 'Opciones de privacidad',
     deletion: 'Borrado de datos',
     terms: 'Condiciones de uso',
     privacy: 'Política de privacidad',
@@ -227,7 +225,6 @@ ${a(`mailto:${SUPPORT_EMAIL}`, lang === 'es' ? 'Escríbenos' : 'Email support')}
 ${a(u('safety/'), t.safety)}
 ${a(u('report/'), t.report)}
 ${a(lang === 'es' ? esPath('community-guidelines/') : u('community-guidelines/'), t.guidelines)}
-${a(u('privacy-choices/'), t.choices)}
 ${a(u('data-deletion/'), t.deletion)}
 </ul></div>
 <div><h2>${t.legal}</h2><ul>
