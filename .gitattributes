@@ -15,6 +15,10 @@ gradlew text eol=lf
 *.ico binary
 *.mp4 binary
 *.mov binary
+*.webm binary
+*.avif binary
+*.pdf binary
+*.woff2 binary
 *.ttf binary
 *.otf binary
 *.jar binary

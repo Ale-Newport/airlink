@@ -1,0 +1,48 @@
+/* The printable game index (/games/print/), rendered to docs/app-store/GAME_INDEX.pdf. */
+@page {
+  size: A4;
+  margin: 16mm 14mm;
+}
+:root {
+  color-scheme: light;
+}
+body.print-page {
+  margin: 0;
+  background: #fff;
+  color: #08080c;
+  font: 10pt/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, Arial, sans-serif;
+}
+.print-index header {
+  border-bottom: 2px solid #0a6cff;
+  padding-bottom: 8pt;
+  margin-bottom: 12pt;
+}
+.print-index h1 {
+  font-size: 20pt;
+  margin: 0 0 4pt;
+}
+.print-index header p {
+  margin: 0;
+  color: #444;
+}
+.print-game {
+  break-inside: avoid;
+  padding: 8pt 0;
+  border-bottom: 0.5pt solid #ccc;
+}
+.print-game h2 {
+  font-size: 12.5pt;
+  margin: 0 0 4pt;
+}
+.print-game dl {
+  display: grid;
+  grid-template-columns: 34mm 1fr;
+  gap: 1.5pt 8pt;
+  margin: 0;
+}
+.print-game dt {
+  color: #555;
+}
+.print-game dd {
+  margin: 0;
+}

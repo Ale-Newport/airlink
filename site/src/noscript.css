@@ -1,0 +1,5 @@
+/* Loaded only when JavaScript is off: hide what needs the script. */
+[data-report-form] .field,
+[data-report-form] button[type="submit"] {
+  display: none;
+}

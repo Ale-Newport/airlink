@@ -1,0 +1,6 @@
+{
+  "name": "@airlink/site",
+  "private": true,
+  "type": "module",
+  "description": "The official website. Not a workspace package: built from the repo root with pnpm site:build."
+}

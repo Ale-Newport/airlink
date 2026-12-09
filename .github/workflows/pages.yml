@@ -1,14 +1,28 @@
-name: Live demo
+name: Website
+
+# Builds the official website (site/) with the live demo under /demo/ and the
+# moderation console under /moderation/admin/, and deploys it to GitHub Pages:
+# https://ale-newport.github.io/airlink/
 
 on:
   push:
     branches: [main]
     paths:
+      - "site/**"
       - "demo/**"
       - "scripts/harness/**"
+      - "scripts/licenses.ts"
       - "packages/core/src/**"
+      - "packages/config/src/**"
+      - "packages/games/src/**"
+      - "moderation/admin/**"
       - "docs/media/**"
       - "docs/app-store-screenshots/**"
+      - "docs/app-store/GAME_INDEX.*"
+      - "CHANGELOG.md"
+      - "LICENSE"
+      - "package.json"
+      - "pnpm-lock.yaml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -22,7 +36,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,10 +50,14 @@ jobs:
       # The demo shows the harness, so the harness must pass before it ships.
       - run: pnpm harness all
       - run: pnpm demo:build
+      # --strict: legal texts, the demo and the licence list must all be present.
+      # --check: the committed App Review game index must match the catalogue.
+      - run: pnpm site:build --strict --check
+      - run: pnpm site:links
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: demo/dist
+          path: site/dist
 
   deploy:
     needs: build
