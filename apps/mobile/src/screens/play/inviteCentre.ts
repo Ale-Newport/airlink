@@ -13,6 +13,8 @@ import {
 import { createGameRow } from './useGameRoom.js';
 import { hasRenderer } from './games/index.js';
 import { useOptionalClient } from './useOptionalClient.js';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { presentPeerName } from '../../safety/present.js';
 
 /**
  * The other half of an invitation, and the reason one used to vanish.
@@ -215,6 +217,15 @@ class GameInviteCentre {
     }
     if (this.invites.has(invite.inviteId)) return; // Already asking. One question.
 
+    // Someone blocked or suspended gets the same plain "not now" as a game
+    // this phone cannot play - never an invitation on screen.
+    const fromPeer = handle.session.peerId;
+    if (fromPeer && safetyCenterFor(this.client).isRefused(fromPeer)) {
+      this.settle(invite.inviteId);
+      trySend(handle.session, MessageType.GAME_DECLINE, { s: invite.sessionId, i: invite.inviteId });
+      return;
+    }
+
     const me = this.client.profile?.peerId;
     // An invitation that does not name this device is not ours to answer.
     if (!me || !invite.players.includes(me)) return;
@@ -263,7 +274,7 @@ class GameInviteCentre {
       sessionId: invite.sessionId,
       peerKey: handle.key,
       peerId: handle.session.peerId,
-      peerName: handle.session.capabilities?.displayName ?? '',
+      peerName: presentPeerName(handle.session.capabilities?.displayName ?? '', ''),
       gameId: invite.gameId,
       gameName: entry.definition.name,
       isHost: host === me,

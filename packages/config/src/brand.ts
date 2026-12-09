@@ -31,7 +31,7 @@ export const brand = {
    * free GitHub Pages site and a dedicated address are enough.
    */
   supportEmail: 'airlinkapp.support@gmail.com',
-  supportUrl: 'https://Ale-Newport.github.io/airlink-support/',
+  supportUrl: 'https://ale-newport.github.io/airlink/support/',
 } as const;
 
 /**

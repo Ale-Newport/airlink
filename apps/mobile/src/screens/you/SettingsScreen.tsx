@@ -22,17 +22,20 @@ import type { NotificationPermission } from '../../native/notifications.js';
 import { selectDeveloperMode, selectProfile, useAppStore } from '../../state/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { ColorPalette } from '../onboarding/ColorPalette.js';
-import { MAX_NAME_LENGTH, isUsableName, normaliseName } from '../onboarding/name.js';
+import { MAX_NAME_LENGTH, isUsableName, nameProblem, normaliseName } from '../onboarding/name.js';
+import { safetyCopy } from '../../safety/copy.js';
+import { SettingsSections } from './SettingsSections.js';
+import { APP_BUILD, APP_VERSION } from '../../appInfo.js';
 import { local } from './localStrings.js';
-import { Chevron, Group, NavRow, Sheet, TextField, asString, formatWhen } from './shared.js';
+import { Chevron, Group, NavRow, Sheet, TextField, formatWhen } from './shared.js';
 
 /**
  * Settings.
  *
- * Your name, your look, and the two ways to throw messages away. Short on
- * purpose: an app with no account and no server has very little left to
- * configure, and inventing switches to fill the page would be dishonest about
- * what this thing actually is.
+ * Your name and look, notifications, history, appearance, the optional
+ * telemetry choices, safety (blocked users, reports), the legal pages, your
+ * data and support. Every row does something real in this build; nothing is
+ * here to fill the page.
  *
  * The name and the avatar are reused from onboarding rather than redefined -
  * the same palette and the same normalisation rules, so a name that was
@@ -139,7 +142,7 @@ export function SettingsScreen(): React.JSX.Element {
     [notificationsSupported, notify, permission],
   );
 
-  const appVersion = useMemo(() => asString(client.diagnostics().appVersion) ?? '—', [client]);
+  const appVersion = `${APP_VERSION} (${APP_BUILD})`;
 
   /**
    * Resolve conversations into rows.
@@ -175,6 +178,7 @@ export function SettingsScreen(): React.JSX.Element {
   const colorChanged = draftColor !== storedColor;
   const dirty = nameChanged || colorChanged;
   const nameUsable = isUsableName(draftName);
+  const nameOffensive = nameProblem(draftName) === 'offensive';
 
   const saveProfile = useCallback(() => {
     if (!nameUsable || !dirty) return;
@@ -306,7 +310,7 @@ export function SettingsScreen(): React.JSX.Element {
         onPress={saveProfile}
         disabled={!dirty || !nameUsable}
         disabledReason={
-          !nameUsable ? local.settings.nameEmpty : !dirty && !saved ? local.settings.nameUnchanged : undefined
+          nameOffensive ? safetyCopy.filter.nameOffensive : !nameUsable ? local.settings.nameEmpty : !dirty && !saved ? local.settings.nameUnchanged : undefined
         }
       />
 
@@ -366,6 +370,8 @@ export function SettingsScreen(): React.JSX.Element {
         disabled={clearable.length === 0}
         disabledReason={clearable.length === 0 ? local.settings.nothingToClear : undefined}
       />
+
+      <SettingsSections client={client} />
 
       <Gap size="xl" />
       <SectionHeading>{local.settings.aboutSection}</SectionHeading>

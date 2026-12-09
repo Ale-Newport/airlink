@@ -63,6 +63,12 @@ demo/dist/
 /docs/PASOS_APP_STORE.md
 /docs/APP_STORE_LISTING.md
 /docs/app-review-video.mp4
+# The App Review package for each submission (response, review notes, App Store
+# Connect answers, recording script, checklist, final delivery report). Only the
+# public game index is tracked; it is also published on the website.
+/docs/app-store/*
+!/docs/app-store/GAME_INDEX.*
+/docs/FINAL_DELIVERY.md
 LAUNCH*.md
 LAUNCH_KIT*
 launch/

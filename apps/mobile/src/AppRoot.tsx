@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppPhase, selectPhase, useAppStore } from './state/index.js';
 import { ClientProvider } from './client/ClientProvider.js';
 import { AppNavigator } from './navigation/AppNavigator.js';
+import { SuspendedScreen } from './screens/safety/SuspendedScreen.js';
 import { EmptyState, Label, ThemeProvider, useTheme } from './ui/index.js';
 
 /**
@@ -56,10 +57,22 @@ function Shell(): React.JSX.Element {
     );
   }
 
+  // Outside the navigator on purpose: a suspension can arrive mid-session, and
+  // nothing in the app may stay reachable behind it.
+  if (phase === AppPhase.SUSPENDED) return <SuspendedScreen />;
+
   return (
     <>
       <StatusBar barStyle={theme.scheme === 'dark' ? 'light-content' : 'dark-content'} />
-      <AppNavigator needsOnboarding={phase === AppPhase.ONBOARDING} />
+      <AppNavigator
+        initialRoute={
+          phase === AppPhase.ONBOARDING
+            ? 'Onboarding'
+            : phase === AppPhase.TERMS
+              ? 'TermsGate'
+              : 'Tabs'
+        }
+      />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Text, View, type TextStyle } from 'react-native';
+import { Alert, Text, View, type TextStyle } from 'react-native';
+import { diagnosticsAvailable, sendDiagnosticsTestEvent } from '../../telemetry/diagnostics.js';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { strings } from '@airlink/config';
@@ -372,6 +373,25 @@ export function DeveloperModeScreen(): React.JSX.Element {
           {rawSnapshot}
         </Text>
       </Card>
+
+      {diagnosticsAvailable() ? (
+        <>
+          <Gap size="xl" />
+          <Button
+            title="Send Test Crash Report"
+            variant="secondary"
+            onPress={() => {
+              const sent = sendDiagnosticsTestEvent();
+              Alert.alert(
+                sent ? 'Test report sent' : 'Crash reports are off',
+                sent
+                  ? 'Check the Sentry project for "AirLink diagnostics test event".'
+                  : 'Turn on Share Crash Reports in Settings first.',
+              );
+            }}
+          />
+        </>
+      ) : null}
 
       <Gap size="xl" />
       <Button title={local.developer.turnOff} variant="secondary" onPress={turnOff} />

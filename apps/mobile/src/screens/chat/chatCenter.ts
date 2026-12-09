@@ -1,9 +1,12 @@
 import {
+  CHAT_FLOOD_POLICY,
   CHAT_LIMITS,
   ConnectionState,
+  FloodGuard,
   DeliveryStatus,
   encodedMessageSize,
   newSortableId,
+  screenText,
   systemRandom,
   type ChatMessage,
   type OutboxEntry,
@@ -13,6 +16,30 @@ import type { Message, MessageKind, MessageStatus, Reaction } from '@airlink/db'
 import type { AirLinkClient, PeerHandle } from '../../client/AirLinkClient.js';
 import { transferCenterFor } from '../share/transferCenter.js';
 import { currentPath } from '../share/fileStore.js';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { presentPeerName } from '../../safety/present.js';
+import { safetyCopy } from '../../safety/copy.js';
+
+/**
+ * The emoji a reaction may carry. The picker only ever offers these, so a
+ * reaction outside the set came from a modified client and is dropped: a
+ * reaction is a free-text channel otherwise.
+ */
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '‼️', '😮', '🙏'] as const;
+const ALLOWED_REACTIONS: ReadonlySet<string> = new Set(QUICK_REACTIONS);
+
+/**
+ * A message as the interface may show it.
+ *
+ * A message the content filter caught is kept in SQLite - it is the evidence
+ * if the person reports it - but everything that draws a message (bubbles,
+ * reply quotes, the chat list preview, the notification) reads this view, so
+ * the words themselves are never on screen.
+ */
+function presentMessage(message: Message): Message {
+  if (message.hiddenReason !== 'filter') return message;
+  return { ...message, kind: 'text', body: safetyCopy.filter.hiddenMessage, fileId: null };
+}
 
 /**
  * The bridge between `ChatProtocol` and SQLite.
@@ -150,6 +177,9 @@ export class ChatCenter {
   /** The conversation on screen, so its messages are read rather than unread. */
   private activeConversationId: string | null = null;
 
+  /** Floods and copy-paste spam are dropped before they reach the database. */
+  private readonly flood = new FloodGuard(CHAT_FLOOD_POLICY);
+
   constructor(private readonly client: AirLinkClient) {
     this.clientOff.push(
       // Every session change is a chance to notice a protocol instance we are
@@ -249,13 +279,16 @@ export class ChatCenter {
       // conversation always names its peer.
       const peerId = row.peerId;
       if (!peerId) continue;
+      // Blocking someone takes the whole conversation off screen at once.
+      if (this.isRefused(peerId)) continue;
       const peer = this.safe(() => this.client.db.peers.get(peerId));
       const recent = this.safe(() => this.client.db.messages.list(row.id, 5)) ?? [];
-      const lastMessage = recent.find((message) => !message.deleted) ?? null;
+      const newest = recent.find((message) => !message.deleted && message.hiddenReason !== 'blocked') ?? null;
+      const lastMessage = newest ? presentMessage(newest) : null;
       summaries.push({
         conversationId: row.id,
         peerId,
-        displayName: peer?.displayName ?? row.title ?? '',
+        displayName: presentPeerName(peer?.displayName ?? row.title ?? '', ''),
         avatarColor: peer?.avatarColor ?? null,
         lastMessage,
         lastActivityAt: lastMessage?.receivedAt ?? row.lastMessageAt ?? row.createdAt,
@@ -270,7 +303,9 @@ export class ChatCenter {
     const all = this.safe(() => this.client.db.messages.list(conversationId, limit)) ?? [];
     // A deleted message leaves a row behind so its id stays valid for replies
     // and reactions, but it is gone as far as the conversation is concerned.
-    const messages = all.filter((message) => !message.deleted);
+    const messages = all
+      .filter((message) => !message.deleted && message.hiddenReason !== 'blocked')
+      .map(presentMessage);
     const reactions = new Map<string, Reaction[]>();
     for (const reaction of this.safe(() => this.client.db.messages.reactionsFor(messages.map((m) => m.id))) ?? []) {
       const list = reactions.get(reaction.messageId);
@@ -282,7 +317,7 @@ export class ChatCenter {
       const replyToId = message.replyToId;
       if (!replyToId) continue;
       const target = this.safe(() => this.client.db.messages.get(replyToId));
-      if (target) replies.set(message.id, target);
+      if (target && target.hiddenReason !== 'blocked') replies.set(message.id, presentMessage(target));
     }
     return { messages, reactions, replies, hasMore: all.length >= limit };
   }
@@ -310,7 +345,23 @@ export class ChatCenter {
 
   /** One message row, for a caller that has an id and needs the rest of it. */
   messageRow(rowId: string): Message | null {
-    return this.safe(() => this.client.db.messages.get(rowId)) ?? null;
+    const row = this.safe(() => this.client.db.messages.get(rowId)) ?? null;
+    return row ? presentMessage(row) : null;
+  }
+
+  /**
+   * The words of a message exactly as they arrived, for a report only.
+   *
+   * The one place the original text of a filtered message is read back: the
+   * person reporting it has chosen to send it to moderation as evidence.
+   */
+  evidenceFor(rowId: string): string | null {
+    return this.safe(() => this.client.db.messages.get(rowId))?.body ?? null;
+  }
+
+  /** Blocked by this person, or suspended by the developer. */
+  private isRefused(peerId: string): boolean {
+    return this.safe(() => safetyCenterFor(this.client).isRefused(peerId)) ?? false;
   }
 
   /**
@@ -323,7 +374,7 @@ export class ChatCenter {
   peerRow(peerId: string): { peerId: string; displayName: string; avatarColor: string | null } | null {
     const row = this.safe(() => this.client.db.peers.get(peerId));
     if (!row) return null;
-    return { peerId: row.peerId, displayName: row.displayName, avatarColor: row.avatarColor };
+    return { peerId: row.peerId, displayName: presentPeerName(row.displayName, ''), avatarColor: row.avatarColor };
   }
 
   isPeerTyping(peerId: string | null): boolean {
@@ -373,7 +424,7 @@ export class ChatCenter {
       this.safe(() => {
         this.client.db.peers.upsertSeen({
           peerId,
-          displayName: handle?.session.capabilities?.displayName ?? displayName,
+          displayName: presentPeerName(handle?.session.capabilities?.displayName ?? displayName, ''),
           identityPublic,
           now: Date.now(),
         });
@@ -394,6 +445,10 @@ export class ChatCenter {
   send(peerId: string, displayName: string, text: string, replyToRowId: string | null): boolean {
     const body = text.trim();
     if (body.length === 0) return false;
+    // The composer explains a refusal before it gets here; this is the line a
+    // modified caller cannot step over.
+    if (!screenText(body, 'message').allowed) return false;
+    if (this.isRefused(peerId)) return false;
     const conversationId = this.conversationFor(peerId, displayName);
     if (!conversationId) return false;
 
@@ -726,9 +781,17 @@ export class ChatCenter {
   private onIncoming(attachment: Attachment, message: ChatMessage, receivedAt: number): void {
     const peerId = attachment.peerId ?? attachment.handle.session.peerId;
     if (!peerId) return;
+    // Nothing from a blocked or suspended person is stored, shown or counted.
+    if (this.isRefused(peerId)) return;
+    // A flood is dropped outright; the sender's phone keeps its copy.
+    if (message.text.length > 0 && this.flood.check(peerId, message.text, receivedAt) !== 'ok') return;
     const displayName = attachment.handle.session.capabilities?.displayName ?? '';
     const conversationId = this.conversationFor(peerId, displayName);
     if (!conversationId) return;
+    // Checked on this phone too, whatever the sender's app did: a message that
+    // fails is stored as hidden evidence, never shown, never notified.
+    const screened = message.text.length > 0 ? screenText(message.text, 'message') : { allowed: true as const };
+    const hidden = !screened.allowed;
 
     const attached = message.attachments[0] ?? null;
     if (attached) {
@@ -798,7 +861,8 @@ export class ChatCenter {
         status: 'delivered',
         replyToId: replyExists ? replyRowId : null,
         fileId: attached?.fileId ?? null,
-        incrementUnread: !isActive,
+        incrementUnread: !isActive && !hidden,
+        ...(hidden ? { hiddenReason: 'filter' as const } : {}),
       }),
     );
 
@@ -809,6 +873,7 @@ export class ChatCenter {
   private onTyping(attachment: Attachment, typing: boolean): void {
     const peerId = attachment.peerId;
     if (!peerId) return;
+    if (typing && this.isRefused(peerId)) return;
     const existing = this.typingTimers.get(peerId);
     if (existing) {
       clearTimeout(existing);
@@ -833,6 +898,8 @@ export class ChatCenter {
   private onReaction(attachment: Attachment, signal: ReactionSignal): void {
     const peerId = attachment.peerId;
     if (!peerId) return;
+    if (this.isRefused(peerId)) return;
+    if (!signal.removed && !ALLOWED_REACTIONS.has(signal.emoji)) return;
     const rowId = this.aliases.get(signal.messageId) ?? signal.messageId;
     if (!this.safe(() => this.client.db.messages.get(rowId))) return;
     this.safe(() =>

@@ -318,3 +318,44 @@ describe('TripRepository', () => {
     expect(repos.trips.list().map((t) => t.name)).toEqual(['Tokyo 2026']);
   });
 });
+
+describe('hidden messages (content filter and blocking)', () => {
+  const THEM = '7Q2M9KXR4TVN8BCD';
+  const seed = (id: string, hiddenReason: 'filter' | null = null): void => {
+    repos.messages.insert({
+      id,
+      conversationId: 'direct:them',
+      senderPeerId: THEM,
+      kind: 'text',
+      body: id,
+      sentAt: 1,
+      receivedAt: 1,
+      status: 'delivered',
+      ...(hiddenReason ? { hiddenReason } : {}),
+    });
+  };
+
+  beforeEach(() => {
+    repos.peers.upsertSeen({ peerId: THEM, displayName: 'Mallory', identityPublic: new Uint8Array(32).fill(1), now: 1 });
+    repos.conversations.ensureDirect(THEM, 'direct:them', 1);
+  });
+
+  it('stores why a message is hidden, and nothing for an ordinary one', () => {
+    seed('a');
+    seed('b', 'filter');
+    expect(repos.messages.get('a')?.hiddenReason).toBeNull();
+    expect(repos.messages.get('b')?.hiddenReason).toBe('filter');
+  });
+
+  it('blocking hides everything from that sender and unblocking restores only those', () => {
+    seed('a');
+    seed('b', 'filter');
+    expect(repos.messages.hideFromSender(THEM, 'blocked')).toBe(1);
+    expect(repos.messages.get('a')?.hiddenReason).toBe('blocked');
+    // A message the filter caught stays caught.
+    expect(repos.messages.get('b')?.hiddenReason).toBe('filter');
+    repos.messages.unhideFromSender(THEM);
+    expect(repos.messages.get('a')?.hiddenReason).toBeNull();
+    expect(repos.messages.get('b')?.hiddenReason).toBe('filter');
+  });
+});

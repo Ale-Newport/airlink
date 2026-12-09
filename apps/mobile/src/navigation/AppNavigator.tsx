@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect } from 'react';
+import { Linking } from 'react-native';
 import {
   NavigationContainer,
   DarkTheme,
@@ -13,6 +14,8 @@ import { selectPendingInvites, selectUnreadChats, useAppStore } from '../state/i
 import { useNotificationBadges } from '../client/notificationCentre.js';
 import { local } from '../screens/you/localStrings.js';
 import type { RootStackParams, TabParams } from './routes.js';
+import { gameIdFromUrl } from './universalLinks.js';
+import { AppPhase } from '../state/index.js';
 import { TabIcon, type TabIconName } from './TabIcons.js';
 
 import { HomeScreen } from '../screens/home/HomeScreen.js';
@@ -36,6 +39,14 @@ import { ConnectSheet } from '../screens/home/ConnectSheet.js';
 import { PairingConfirmScreen } from '../screens/home/PairingConfirmScreen.js';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen.js';
 import { GameInviteHost } from '../screens/play/GameInviteHost.js';
+import { ReportScreen } from '../screens/safety/ReportScreen.js';
+import { BlockedUsersScreen } from '../screens/safety/BlockedUsersScreen.js';
+import { MyReportsScreen } from '../screens/safety/MyReportsScreen.js';
+import { LegalScreen, legalTitle } from '../screens/safety/LegalScreens.js';
+import { LicensesScreen } from '../screens/safety/LicensesScreen.js';
+import { TermsGateScreen } from '../screens/safety/TermsGateScreen.js';
+import { GameInfoScreen } from '../screens/play/GameInfoScreen.js';
+import { safetyCopy } from '../safety/copy.js';
 
 const Stack = createNativeStackNavigator<RootStackParams>();
 const Tabs = createBottomTabNavigator<TabParams>();
@@ -149,7 +160,11 @@ function TabNavigator(): React.JSX.Element {
   );
 }
 
-export function AppNavigator({ needsOnboarding }: { needsOnboarding: boolean }): React.JSX.Element {
+export function AppNavigator({
+  initialRoute,
+}: {
+  initialRoute: 'Onboarding' | 'TermsGate' | 'Tabs';
+}): React.JSX.Element {
   const theme = useTheme();
   const navTheme = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navigationRef = useNavigationContainerRef<RootStackParams>();
@@ -187,9 +202,42 @@ export function AppNavigator({ needsOnboarding }: { needsOnboarding: boolean }):
     });
   }, [navigationRef, notificationCentre]);
 
+  /**
+   * Universal links to a game page open that game's screen - but only once
+   * the person is fully in the app. A link that arrives during onboarding or
+   * before the terms are accepted waits; it never skips them.
+   */
+  const phase = useAppStore((state) => state.phase);
+  const pendingGame = React.useRef<string | null>(null);
+  const openGame = useCallback(() => {
+    const gameId = pendingGame.current;
+    if (!gameId || useAppStore.getState().phase !== AppPhase.READY || !navigationRef.isReady()) return;
+    pendingGame.current = null;
+    navigationRef.navigate('GameInfo', { gameId });
+  }, [navigationRef]);
+  useEffect(() => {
+    const accept = (url: string | null | undefined): void => {
+      const gameId = gameIdFromUrl(url);
+      if (!gameId) return;
+      pendingGame.current = gameId;
+      openGame();
+    };
+    void Linking.getInitialURL().then(accept).catch(() => undefined);
+    const subscription = Linking.addEventListener('url', ({ url }) => accept(url));
+    return () => subscription.remove();
+  }, [openGame]);
+  useEffect(() => {
+    if (phase !== AppPhase.READY) return undefined;
+    // After whatever reset brought the person in (end of onboarding, the
+    // terms gate) has landed, so the game screen is not reset away.
+    const timer = setTimeout(openGame, 400);
+    return () => clearTimeout(timer);
+  }, [phase, openGame]);
+
   return (
     <NavigationContainer
       ref={navigationRef}
+      onReady={openGame}
       onStateChange={onStateChange}
       theme={{
         ...navTheme,
@@ -204,7 +252,7 @@ export function AppNavigator({ needsOnboarding }: { needsOnboarding: boolean }):
       }}
     >
       <Stack.Navigator
-        initialRouteName={needsOnboarding ? 'Onboarding' : 'Tabs'}
+        initialRouteName={initialRoute}
         screenOptions={{
           headerShadowVisible: false,
           headerStyle: { backgroundColor: theme.colors.background },
@@ -215,6 +263,7 @@ export function AppNavigator({ needsOnboarding }: { needsOnboarding: boolean }):
       >
         <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Tabs" component={TabNavigator} options={{ headerShown: false }} />
+        <Stack.Screen name="TermsGate" component={TermsGateScreen} options={{ headerShown: false, gestureEnabled: false }} />
 
         {/* Sheets: things that interrupt, and should feel like it. */}
         <Stack.Group screenOptions={{ presentation: 'modal' }}>
@@ -225,6 +274,12 @@ export function AppNavigator({ needsOnboarding }: { needsOnboarding: boolean }):
           <Stack.Screen name="GamePicker" component={GamePickerScreen} options={{ title: strings.play.chooseGame }} />
           <Stack.Screen name="MyCode" component={MyCodeScreen} options={{ title: strings.profile.showQr }} />
           <Stack.Screen name="ScanCode" component={ScanCodeScreen} options={{ title: strings.profile.scanQr }} />
+          <Stack.Screen name="Report" component={ReportScreen} options={{ title: safetyCopy.report.title }} />
+          <Stack.Screen
+            name="Legal"
+            component={LegalScreen}
+            options={({ route }) => ({ title: legalTitle(route.params.doc) })}
+          />
         </Stack.Group>
 
         <Stack.Screen
@@ -251,6 +306,10 @@ export function AppNavigator({ needsOnboarding }: { needsOnboarding: boolean }):
         <Stack.Screen name="Security" component={SecurityScreen} options={{ title: strings.profile.security }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: strings.profile.title }} />
         <Stack.Screen name="DeveloperMode" component={DeveloperModeScreen} options={{ title: strings.profile.developerMode }} />
+        <Stack.Screen name="BlockedUsers" component={BlockedUsersScreen} options={{ title: 'Blocked Users' }} />
+        <Stack.Screen name="MyReports" component={MyReportsScreen} options={{ title: 'My Reports' }} />
+        <Stack.Screen name="Licenses" component={LicensesScreen} options={{ title: 'Acknowledgements' }} />
+        <Stack.Screen name="GameInfo" component={GameInfoScreen} options={{ title: '' }} />
       </Stack.Navigator>
       {/*
         Inside the container so it can navigate, outside the navigator so it is

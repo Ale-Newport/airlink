@@ -436,3 +436,14 @@ export async function saveToPhotos(path: string, filename: string, mimeType: str
     return false;
   }
 }
+
+/** Every file received or kept for sending, for "Delete All Data". Never throws. */
+export async function eraseStoredFiles(): Promise<void> {
+  for (const dir of [ROOT, SCRATCH_ROOT]) {
+    try {
+      if (await fs.exists(dir)) await fs.unlink(dir);
+    } catch {
+      // Already gone, or the OS will reclaim the cache; nothing to tell anyone.
+    }
+  }
+}

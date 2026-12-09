@@ -30,7 +30,7 @@ export const strings = {
 
   permissions: {
     bluetoothTitle: 'Bluetooth',
-    bluetoothBody: `${brand.name} uses Bluetooth to find friends nearby. Your location is not shared, and nothing is sent to the internet.`,
+    bluetoothBody: `${brand.name} uses Bluetooth to find friends nearby. Your location is not used or shared.`,
     localNetworkTitle: 'Local network',
     localNetworkBody: 'When you share a Wi-Fi network, photos and video move much faster. Only devices you connect to can see you.',
     nearbyDevicesTitle: 'Nearby devices',
@@ -103,37 +103,6 @@ export const strings = {
     report: 'Report and block',
   },
 
-  /**
-   * Reporting, in an app with nowhere to send a report.
-   *
-   * Every message here travelled directly between two phones in the same room
-   * and touched no server, so there is no moderation queue to file anything
-   * with and nothing for us to take down - we never had a copy. What CAN be
-   * done locally is the part that actually protects the person: the peer is
-   * blocked, so they can neither connect nor be connected to again, and the
-   * conversation is removed from this phone. Saying that plainly is better
-   * than a "Report" button that pretends to notify somebody.
-   */
-  safety: {
-    reportTitle: (name: string): string => `Report and block ${name}?`,
-    reportBody:
-      'They will be blocked, and this conversation will be deleted from your phone. Because messages go straight between phones, nothing was ever sent to us, so there is no copy for us to review.',
-    reportConfirm: 'Report and block',
-    reportedTitle: 'Blocked',
-    reportedBody: (name: string): string =>
-      `${name} is blocked and the conversation is gone from this phone. They cannot reach you again unless you unblock them in You → Friends.`,
-    contactDeveloper: 'Email the developer',
-    contactSubject: 'AirLink — reporting a user',
-    /**
-     * No message text, no names, no identifiers are placed in the email body.
-     * The person can write what they want to; prefilling the evidence would
-     * put private conversation contents into a third-party mail app without
-     * them choosing to.
-     */
-    contactBody:
-      'Tell us what happened. Nothing about your conversation has been added to this email automatically, so please include only what you are comfortable sharing.',
-    reportFailed: 'Could not block them. Nothing was deleted.',
-  },
 
   play: {
     title: 'Play',
@@ -215,7 +184,7 @@ export const strings = {
     unblock: 'Unblock',
     clearHistory: 'Clear chat history',
     privacy: 'Privacy',
-    privacyBody: `${brand.name} works entirely on your device. There is no account, no server, and nothing is uploaded.`,
+    privacyBody: `${brand.name} has no account. Messages, photos and games go straight between phones and are kept only on them. Only reports you choose to send reach the ${brand.name} team.`,
     security: 'Security',
     safetyNumber: 'Safety number',
     safetyNumberBody: 'Compare these numbers with your friend to be certain nobody is in the middle.',

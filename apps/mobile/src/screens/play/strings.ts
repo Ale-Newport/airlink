@@ -328,7 +328,7 @@ export const playText = {
     yourServe: 'Your serve',
     theirServe: (name: string): string => `${name} serves`,
     hostRuns: 'Your friend is running the ball',
-    table: 'Pong table',
+    table: 'Paddle Rally table',
   },
 
   airHockey: {

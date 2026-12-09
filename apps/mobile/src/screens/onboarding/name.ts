@@ -1,3 +1,5 @@
+import { screenText } from '@airlink/core';
+
 /**
  * What counts as a name.
  *
@@ -46,7 +48,17 @@ export function normaliseName(raw: string): string {
   return points.length <= MAX_NAME_LENGTH ? collapsed : points.slice(0, MAX_NAME_LENGTH).join('');
 }
 
-/** True when something is left once the invisible characters are gone. */
+/**
+ * Why a name cannot be used, or null when it can. A name is broadcast to every
+ * stranger nearby, so the content filter runs at its strictest here.
+ */
+export function nameProblem(raw: string): 'empty' | 'offensive' | null {
+  const name = normaliseName(raw);
+  if (name.length === 0) return 'empty';
+  return screenText(name, 'name').allowed ? null : 'offensive';
+}
+
+/** True when something is left once the invisible characters are gone, and it passes the filter. */
 export function isUsableName(raw: string): boolean {
-  return normaliseName(raw).length > 0;
+  return nameProblem(raw) === null;
 }

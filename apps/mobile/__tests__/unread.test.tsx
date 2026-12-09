@@ -22,6 +22,7 @@ import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { AirLinkClient } from '../src/client/AirLinkClient.js';
+import { safetyCenterFor } from '../src/safety/safetyCenter.js';
 import { notificationCentreFor } from '../src/client/notificationCentre.js';
 import { chatCenterFor } from '../src/screens/chat/chatCenter.js';
 import { AppPhase, useAppStore } from '../src/state/index.js';
@@ -38,6 +39,7 @@ async function freshClient(): Promise<AirLinkClient> {
   const client = new AirLinkClient({ appVersion: '0.1.0', platform: 'ios', deviceModel: 'test' });
   await client.load();
   if (!client.profile) await client.createProfile('Ada', null);
+  safetyCenterFor(client).acceptTerms();
   return client;
 }
 

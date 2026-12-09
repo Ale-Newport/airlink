@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, View } from 'react-native';
+import { AccessibilityInfo, Pressable, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ConnectionState } from '@airlink/core';
@@ -22,6 +22,9 @@ import { PulsingDot } from './controls.js';
 import { useOptionalClient } from './useOptionalClient.js';
 import { isPairingAnswered } from './pairingRouting.js';
 import { homeCopy, statusLine } from './peerPresentation.js';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { showSafetyMenu } from '../../safety/actions.js';
+import { safetyCopy } from '../../safety/copy.js';
 
 /**
  * The connect sheet.
@@ -273,6 +276,35 @@ export function ConnectSheet(): React.JSX.Element {
           <Label variant="footnote" tone="secondary">
             {relationship}
           </Label>
+          {client && view.peerId ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={safetyCopy.report.menuLabel(view.displayName)}
+              hitSlop={theme.spacing.sm}
+              onPress={() => {
+                const peerId = view.peerId;
+                if (!peerId) return;
+                showSafetyMenu(
+                  safetyCenterFor(client),
+                  { peerId, name: view.displayName, peerKey, content: { kind: 'name', text: view.displayName } },
+                  (target) =>
+                    navigation.navigate('Report', {
+                      peerId: target.peerId,
+                      name: target.name,
+                      peerKey,
+                      content: { kind: 'name', text: view.displayName },
+                      from: 'nearby',
+                    }),
+                  () => navigation.goBack(),
+                );
+              }}
+              style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+            >
+              <Label variant="footnote" tone="accent">
+                {safetyCopy.report.reportOrBlock}
+              </Label>
+            </Pressable>
+          ) : null}
         </View>
 
         <Gap size="xl" />

@@ -37,12 +37,12 @@ import {
   type TransportUnavailableReason,
 } from '@airlink/core';
 import { gameCapabilities } from '@airlink/games';
-import { createRepositories, migrate, type Repositories } from '@airlink/db';
+import { createRepositories, migrate, type Repositories, type SqliteDatabase } from '@airlink/db';
 import { brand, nativeIdentity } from '@airlink/config';
 import { NativeTransportHost } from '../native/NativeTransportAdapter.js';
 import { openAppDatabase } from '../data/opSqliteDriver.js';
 import { SqliteTrustStore } from '../data/sqliteTrustStore.js';
-import { createAndStoreIdentity, loadIdentity } from '../data/identityStore.js';
+import { createAndStoreIdentity, destroyIdentity, loadIdentity } from '../data/identityStore.js';
 
 /**
  * The single object the interface talks to.
@@ -251,6 +251,7 @@ export class AirLinkClient {
 
   private identity!: LocalIdentity;
   private repositories!: Repositories;
+  private database: SqliteDatabase | null = null;
   private trust!: SqliteTrustStore;
   private host!: NativeTransportHost;
   private capabilities!: TransportCapabilityManager;
@@ -318,6 +319,7 @@ export class AirLinkClient {
    */
   async load(): Promise<{ hasIdentity: boolean; hasProfile: boolean }> {
     const db = openAppDatabase();
+    this.database = db;
     migrate(db);
     this.repositories = createRepositories(db);
     this.trust = new SqliteTrustStore(this.repositories.peers);
@@ -404,6 +406,41 @@ export class AirLinkClient {
     });
   }
 
+  /**
+   * Delete everything this app keeps on this phone: every row in the database
+   * (messages, friends, blocks, games, settings, reports not yet sent), every
+   * file received or kept for sending, and the identity key in the keychain.
+   *
+   * Radios go down first so nothing is written behind the wipe. The schema
+   * stays; the next launch - or onboarding, straight after this - starts from
+   * an empty database exactly as a fresh install would.
+   */
+  async eraseEverything(): Promise<void> {
+    await this.stop().catch(() => undefined);
+    const db = this.database;
+    if (db) {
+      const tables = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .all<{ name: string }>()
+        .map((row) => row.name)
+        // Names come from the schema itself, never from input.
+        .filter((name) => /^[a-z_][a-z0-9_]*$/i.test(name));
+      db.exec('PRAGMA foreign_keys = OFF');
+      try {
+        db.transaction(() => {
+          for (const table of tables) db.exec(`DELETE FROM ${table}`);
+        });
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON');
+      }
+      this.trust = new SqliteTrustStore(this.repositories.peers);
+    }
+    await destroyIdentity();
+    // Every reader already guards with `if (!this.identity)`; the field is
+    // declared definite only because it is set before anything social runs.
+    this.identity = undefined as unknown as LocalIdentity;
+  }
+
   get profile(): { peerId: string; displayName: string; avatarColor: string | null; deviceId: string } | null {
     const user = this.repositories?.users.get();
     if (!user) return null;
@@ -420,6 +457,11 @@ export class AirLinkClient {
   }
 
   get trustStore(): TrustStore {
+    return this.trust;
+  }
+
+  /** The concrete store, for the safety centre's moderation hook. */
+  get sqliteTrust(): SqliteTrustStore {
     return this.trust;
   }
 
@@ -583,6 +625,9 @@ export class AirLinkClient {
     }
     for (const off of this.unsubscribers) off();
     this.unsubscribers.length = 0;
+    // A reconnect timer that outlived the client would redial on torn-down radios.
+    for (const timer of this.reconnects.values()) clearTimeout(timer);
+    this.reconnects.clear();
     // Links still being sized up would otherwise sit open, with a timer each.
     this.inbound.dispose();
     for (const handle of this.peers.values()) await handle.session.close('app stopping');
@@ -749,6 +794,10 @@ export class AirLinkClient {
       .list()
       .filter((f) => f.advertisementKey)
       .map((f) => ({ peerId: f.peerId, advertisementKey: f.advertisementKey as Uint8Array }));
+    // Blocked friends are recognised too - not to offer them, but so the
+    // nearby list can leave them out instead of showing a "new device" that
+    // is really somebody this person blocked.
+    candidates.push(...this.trust.blockedWithAdvertisementKeys());
     return matchAdvertisementToken(token, candidates, Date.now());
   }
 
@@ -1043,7 +1092,9 @@ export class AirLinkClient {
     const attempt = (): void => {
       // Anything that ended the session ends this too: the handle was replaced,
       // it reconnected on its own, or it was closed.
-      if (this.peers.get(handle.key) !== handle || !needsLink(handle.session)) {
+      // A client that is not running (never started, or stopped) has no radios
+      // to redial with.
+      if (!this.started || this.peers.get(handle.key) !== handle || !needsLink(handle.session)) {
         this.cancelReconnect(handle);
         return;
       }
@@ -1055,7 +1106,7 @@ export class AirLinkClient {
       }
 
       void this.redial(handle).then((reconnected) => {
-        if (reconnected) {
+        if (reconnected || !this.started) {
           this.cancelReconnect(handle);
           return;
         }

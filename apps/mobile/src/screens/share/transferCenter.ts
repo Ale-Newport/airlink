@@ -16,6 +16,9 @@ import {
 import type { Transfer } from '@airlink/db';
 import type { AirLinkClient } from '../../client/AirLinkClient.js';
 import { useAppStore } from '../../state/index.js';
+import { screenText } from '@airlink/core';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { presentPeerName } from '../../safety/present.js';
 import { IncomingPartStore, SourceFileStore, currentPath } from './fileStore.js';
 import { failureText, shareStrings } from './strings.js';
 
@@ -531,6 +534,12 @@ export class TransferCenter {
   }
 
   private async onOffer(peerKey: string, offer: FileOffer): Promise<void> {
+    // A blocked or suspended person's file is declined unseen.
+    const fromPeer = this.client.peer(peerKey)?.session.peerId;
+    if (fromPeer && safetyCenterFor(this.client).isRefused(fromPeer)) {
+      this.bindings.get(peerKey)?.protocol.decline(offer.transferId);
+      return;
+    }
     const peerName = this.nameFor(peerKey);
     const known = this.records.get(offer.transferId);
     const resume = this.resumeStateFor(offer.transferId, offer);
@@ -540,7 +549,8 @@ export class TransferCenter {
       peerKey,
       peerName,
       direction: TransferDirection.INCOMING,
-      filename: offer.filename,
+      // A file name is text a stranger chose, so it is screened like a message.
+      filename: screenText(offer.filename, 'message').allowed ? offer.filename : shareStrings.unnamedFile,
       mimeType: offer.mimeType,
       totalBytes: offer.fileBytes,
       transferredBytes: 0,
@@ -689,7 +699,7 @@ export class TransferCenter {
 
   private nameFor(peerKey: string): string {
     const peer = useAppStore.getState().peers.find((p) => p.key === peerKey);
-    return peer?.displayName ?? this.client.peer(peerKey)?.session.capabilities?.displayName ?? '';
+    return peer?.displayName ?? presentPeerName(this.client.peer(peerKey)?.session.capabilities?.displayName ?? '', '');
   }
 
   // -- persistence -----------------------------------------------------------

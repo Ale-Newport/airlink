@@ -7,6 +7,38 @@ marketing version.
 
 ## [Unreleased]
 
+### Added — App Review 1.2 and 4.7.4 (build 11)
+
+- **Terms of Use and Community Guidelines** accepted in onboarding (unticked box)
+  and through a gate for existing installs; nothing social, not even the radios,
+  starts before. Legal texts in English and Spanish, in the app and on the web.
+- **On-device content filter** for names, messages, file names and Draw & Guess
+  guesses, on both the sender and the receiver, plus a flood guard.
+- **Report** from a message, a conversation, a game, a nearby card or Friends,
+  with six categories, optional details and a reference number. Reports are
+  signed, queued offline, delivered to the moderation backend when online, and
+  their real status is shown in Settings → My Reports.
+- **Block** everywhere: immediate, persistent, tied to the AirLink ID; hides the
+  person's messages and conversation and refuses messages, typing, reactions,
+  invitations and files. Settings → Blocked Users.
+- **Moderation backend** (Supabase): Edge Functions, RLS, audit log, 24-hour SLA
+  alerts, admin console, and a signed suspension list every install honours.
+- **Game index** for every bundled game (web, JSON, CSV, PDF), a page per game
+  and **universal links** that open the game in the app.
+- **Settings**: Appearance, Privacy (opt-in analytics and crash reports), Safety,
+  Legal, Acknowledgements, Your Data (Delete All Data on This Phone), Support.
+- **Official website** with support, privacy, terms, safety, FAQ and game pages;
+  the live demo moves to `/airlink/demo/`.
+- Optional, off-by-default **PostHog** analytics and **Sentry** crash reports.
+
+### Changed
+
+- "Pong" is now **Paddle Rally** (the game id is unchanged).
+- Permission and privacy wording no longer says nothing is ever sent to the
+  internet: reports, and opt-in telemetry, are.
+- Build number 11.
+
+
 ### Fixed
 
 - **Both people tapping Connect** no longer destroys both sessions: dial ties

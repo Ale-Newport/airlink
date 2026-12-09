@@ -45,8 +45,9 @@ async function bootClient(): Promise<AirLinkClient> {
   // `start()` builds the capability manager, and needs radios to do it. The
   // list of transports we advertise has nothing to do with what a handle is
   // called, so it is stubbed rather than bringing up a native layer.
-  (client as unknown as { capabilities: { availableKinds(): string[] } }).capabilities = {
+  (client as unknown as { capabilities: unknown }).capabilities = {
     availableKinds: () => [],
+    availableProfiles: () => [],
   };
   return client;
 }

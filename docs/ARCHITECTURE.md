@@ -15,17 +15,21 @@ packages/core              Pure TypeScript. No React, no platform APIs, no depen
   ├── sync/                watch-together: content matching, anchors, drift correction
   ├── mesh/                groups, relay routing, host migration readiness
   ├── pairing/             QR and six-digit pairing, trust store, rotating tokens
-  └── presence/            the nearby registry the Home screen renders
+  ├── presence/            the nearby registry the Home screen renders
+  └── safety/              text filter, flood guard, signed reports, suspension lists
 
 packages/games             Deterministic game reducers, turn-based and realtime runtimes, 28 games
 packages/db                SQLite schema, migrations, typed repositories
-packages/config            Branding: name, colours, strings, bundle ids — one place
+packages/config            Branding, strings, legal texts (EN/ES), online service keys
 
 native/airlink-transport   The RN library package holding the radios
   ├── src/                 the TurboModule spec — the JS ↔ native contract
   ├── ios/                 Swift: CoreBluetooth, Network.framework, hotspot join
   └── android/             Kotlin: BLE, NSD + TCP, Wi-Fi Direct, local-only hotspot
 
+supabase/                  Moderation backend: Postgres schema + RLS, Edge Functions, tests
+moderation/admin/          Static moderation console, published with the website
+site/                      The official website (GitHub Pages), game index, demo
 docs/ · scripts/           documentation and the build + harness tooling
 ```
 
@@ -216,3 +220,46 @@ advertised only if the device really has it.
 Wi-Fi Aware does not interoperate; Bluetooth moves a photo in minutes, not
 seconds. All three are in the UI and the docs rather than hidden behind a
 spinner.
+
+
+---
+
+## Safety and moderation
+
+The one part of AirLink that talks to a server, and only when a person asks it
+to. Conversations never pass through it.
+
+```
+phone ── on-device ──▶ packages/core/safety   filter (EN/ES), flood guard
+  │                    apps/mobile/src/safety SafetyCenter: terms, blocks,
+  │                                           report queue, suspension list
+  │  signed report / block notice (Ed25519, canonical JSON), HTTPS
+  ▼
+Supabase Edge Functions ── moderation-report   verify signature, rate-limit, queue
+                        ── moderation-list     signed list of suspended IDs
+                        ── moderation-alerts   cron: 24-hour SLA reminders
+Postgres (RLS) ◀── moderation/admin  email-code sign-in, staff only, audit log
+```
+
+- **Identity, not names.** Blocks, reports and suspensions key on the peer id
+  derived from the Ed25519 public key, so a rename changes nothing.
+- **Honest status.** A report is `pending` until the backend answers 2xx; then
+  `received`. A 4xx it cannot fix is `rejected` and offered by email. A
+  reference collision (409) is re-signed under a new reference.
+- **Offline first.** Reports queue in SQLite and are retried on foreground,
+  every minute while open, and on *Try Sending Now*.
+- **Suspensions** are a list signed by a developer key that ships in the app;
+  older or forged lists are ignored. Every install refuses suspended IDs; a
+  suspended install sees a suspended screen.
+- Details: [moderation/BACKEND.md](moderation/BACKEND.md),
+  [moderation/MODERATION_RUNBOOK.md](moderation/MODERATION_RUNBOOK.md).
+
+## Game index and universal links
+
+`packages/games` holds the catalogue with metadata (`gameIndex()`); the website
+build turns it into `/airlink/games/` (HTML, JSON, CSV, PDF) and a page per
+game, and fails CI if `docs/app-store/GAME_INDEX.*` drift from the code. The
+apple-app-site-association file lives at the host root, served by the
+`Ale-Newport/ale-newport.github.io` repository, and claims
+`/airlink/games/*`. In the app, `navigation/universalLinks.ts` accepts only
+known game ids and opens `GameInfo` once onboarding is complete.

@@ -18,6 +18,7 @@ import { strings } from '@airlink/config';
 import { TransportUnavailableReason } from '@airlink/core';
 import App from '../App';
 import { AirLinkClient } from '../src/client/AirLinkClient.js';
+import { safetyCenterFor } from '../src/safety/safetyCenter.js';
 import { AppPhase, useAppStore } from '../src/state/index.js';
 
 /**
@@ -31,6 +32,7 @@ async function bootToHome(): Promise<void> {
   const client = new AirLinkClient({ appVersion: '0.1.0', platform: 'ios', deviceModel: 'test' });
   await client.load();
   await client.createProfile('Ada', null);
+  safetyCenterFor(client).acceptTerms();
   await render(<App />);
   await waitFor(() => expect(useAppStore.getState().phase).toBe(AppPhase.READY));
   await act(async () => {

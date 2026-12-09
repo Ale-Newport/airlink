@@ -36,6 +36,8 @@ export class SqliteTrustStore implements TrustStore {
    */
   private readonly blocks = new Set<string>();
   private rev = 0;
+  /** The developer's suspension list, consulted alongside the user's own blocks. */
+  private refusedByModeration: ((peerId: string) => boolean) | null = null;
 
   constructor(private readonly peers: PeerRepository) {
     this.reload();
@@ -45,6 +47,22 @@ export class SqliteTrustStore implements TrustStore {
     return this.rev;
   }
 
+  /**
+   * Treat identities the developer has suspended exactly like blocked ones:
+   * the handshake refuses them, and nothing they send is accepted.
+   */
+  setModerationCheck(check: ((peerId: string) => boolean) | null): void {
+    this.refusedByModeration = check;
+    this.rev++;
+  }
+
+  /** Blocked people whose rotating advertisement we can still recognise, so they can be hidden. */
+  blockedWithAdvertisementKeys(): { peerId: string; advertisementKey: Uint8Array }[] {
+    return [...this.records.values()]
+      .filter((r) => (r.blocked || this.blocks.has(r.peerId)) && r.advertisementKey)
+      .map((r) => ({ peerId: r.peerId, advertisementKey: r.advertisementKey as Uint8Array }));
+  }
+
   /** Read the table into memory. Called at startup and after a bulk change. */
   reload(): void {
     this.records.clear();
@@ -52,6 +70,9 @@ export class SqliteTrustStore implements TrustStore {
     for (const row of this.peers.listAll()) {
       if (row.trustState === 'blocked') this.blocks.add(row.peerId);
       if (row.trustState === 'known') continue;
+      // A block recorded for somebody never paired carries no identity key: it
+      // is a block and nothing more, never a friendship to restore.
+      if (row.identityPublic.length === 0) continue;
       const method: PairingMethod =
         row.verifiedVia === 'qr' ? 'qr' : row.verifiedVia === 'sas' ? 'sas' : 'restored';
       this.records.set(row.peerId, {
@@ -70,7 +91,7 @@ export class SqliteTrustStore implements TrustStore {
   }
 
   get(peerId: string): Uint8Array | undefined {
-    if (this.blocks.has(peerId)) return undefined;
+    if (this.isBlocked(peerId)) return undefined;
     const record = this.records.get(peerId);
     if (!record || record.blocked) return undefined;
     return record.identityKey;
@@ -158,7 +179,11 @@ export class SqliteTrustStore implements TrustStore {
   }
 
   isBlocked(peerId: string): boolean {
-    return this.blocks.has(peerId) || (this.records.get(peerId)?.blocked ?? false);
+    return (
+      this.blocks.has(peerId) ||
+      (this.records.get(peerId)?.blocked ?? false) ||
+      (this.refusedByModeration?.(peerId) ?? false)
+    );
   }
 
   /** Bump the last-seen time. Cheap, and called every time a friend appears. */

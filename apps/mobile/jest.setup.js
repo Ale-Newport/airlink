@@ -383,3 +383,30 @@ jest.mock('react-native-blob-util', () => ({
     },
   },
 }));
+
+/**
+ * The optional telemetry SDKs. Both are off unless the person opts in and a key
+ * is configured, so the screens never reach them in a test; they are replaced
+ * because their packages ship ESM and native bindings, not to hide behaviour.
+ */
+jest.mock('@sentry/react-native', () => ({
+  init: jest.fn(),
+  close: jest.fn(() => Promise.resolve()),
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+  addBreadcrumb: jest.fn(),
+  flush: jest.fn(() => Promise.resolve(true)),
+  wrap: (component) => component,
+}));
+
+jest.mock('posthog-react-native', () => {
+  class PostHog {
+    capture() {}
+    optIn() {}
+    optOut() {}
+    reset() {}
+    flush() { return Promise.resolve(); }
+    shutdown() { return Promise.resolve(); }
+  }
+  return { __esModule: true, default: PostHog, PostHog };
+});

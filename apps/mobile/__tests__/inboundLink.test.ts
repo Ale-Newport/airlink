@@ -78,7 +78,7 @@ async function clientWithAReconnectingFriend(): Promise<{
   const client = new AirLinkClient({ appVersion: '1.0.0', platform: 'ios', deviceModel: 'test' });
   await client.load();
   await client.createProfile('Ale', null);
-  (client as unknown as { capabilities: { availableKinds(): string[] } }).capabilities = { availableKinds: () => [] };
+  (client as unknown as { capabilities: unknown }).capabilities = { availableKinds: () => [], availableProfiles: () => [] };
   const internals = client as unknown as Internals;
 
   const friend = internals.createHandle('friend-peer-id');

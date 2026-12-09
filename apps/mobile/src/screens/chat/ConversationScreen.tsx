@@ -14,7 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ConnectionState } from '@airlink/core';
+import { ConnectionState, screenText } from '@airlink/core';
 import { strings } from '@airlink/config';
 import type { Message } from '@airlink/db';
 import {
@@ -32,7 +32,10 @@ import type { RootStackParams } from '../../navigation/routes.js';
 import { isOutgoing, isOwnReaction, type ConversationPage } from './chatCenter.js';
 import { useConversation } from './useChat.js';
 import { useClient } from '../../client/ClientProvider.js';
-import { canContactDeveloper, contactDeveloper, reportAndBlock } from './reportPeer.js';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { confirmBlock, showSafetyMenu, type ReportTarget } from '../../safety/actions.js';
+import { safetyCopy } from '../../safety/copy.js';
+import { trackFeature } from '../../telemetry/analytics.js';
 import { MessageBubble, type AttachmentView, type BubbleRow } from './MessageBubble.js';
 import type { OutgoingAttachment } from './attachments.js';
 import { Composer } from './Composer.js';
@@ -76,7 +79,6 @@ export function ConversationScreen(): React.JSX.Element {
   const {
     centre,
     peerId,
-    conversationId,
     displayName,
     avatarColor,
     connection,
@@ -133,6 +135,13 @@ export function ConversationScreen(): React.JSX.Element {
   );
 
   const onSend = useCallback(() => {
+    // Checked before it leaves: the draft stays, so nothing typed is lost.
+    const screened = screenText(draft, 'message');
+    if (!screened.allowed) {
+      haptic('warning');
+      Alert.alert(safetyCopy.filter.sendTitle, safetyCopy.filter.sendBody(screened.category));
+      return;
+    }
     if (!send(draft, replyTo?.id ?? null)) {
       // Being out of range never lands here - that message is stored and
       // queued. The only way a composed message is not kept is a person this
@@ -143,6 +152,7 @@ export function ConversationScreen(): React.JSX.Element {
     }
     setDraft('');
     setReplyTo(null);
+    trackFeature('chat_message');
     haptic('impactLight');
     // The list is inverted, so the newest message is at offset zero.
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -158,42 +168,60 @@ export function ConversationScreen(): React.JSX.Element {
   );
 
   /**
-   * Report and block, from the message itself.
+   * Report and block, from the message itself or from the header.
    *
-   * Guideline 1.2 asks for a way to report offensive content and to block the
-   * person who sent it. There is no server to report TO - the message came
-   * straight from their phone to this one and we never had a copy - so the
-   * confirmation says so rather than implying a moderator will read it. What
-   * it does do is immediate and local: block, drop the live session, delete
-   * the conversation.
+   * A report goes to the developer's moderation service (queued on this phone
+   * until there is internet); a block is immediate and local, and takes the
+   * whole conversation off screen.
    */
-  const onReport = useCallback(() => {
+  const safety = useMemo(() => safetyCenterFor(client), [client]);
+  const openReport = useCallback(
+    (target: ReportTarget) => {
+      navigation.navigate('Report', {
+        peerId: target.peerId,
+        name: target.name,
+        peerKey: liveKey,
+        ...(target.content ? { content: target.content } : {}),
+        from: 'conversation',
+      });
+    },
+    [navigation, liveKey],
+  );
+  const leaveAfterBlock = useCallback(() => navigation.goBack(), [navigation]);
+
+  const onReport = useCallback(
+    (message: Message) => {
+      setActionTarget(null);
+      if (!peerId) return;
+      openReport({
+        peerId,
+        name: displayName,
+        content: { kind: 'message', text: centre?.evidenceFor(message.id) ?? message.body ?? '', sentAt: message.sentAt },
+      });
+    },
+    [peerId, displayName, centre, openReport],
+  );
+
+  const onBlock = useCallback(() => {
     setActionTarget(null);
-    Alert.alert(strings.safety.reportTitle(displayName), strings.safety.reportBody, [
-      { text: strings.common.cancel, style: 'cancel' },
-      {
-        text: strings.safety.reportConfirm,
-        style: 'destructive',
-        onPress: () => {
-          const outcome = reportAndBlock(client, peerId, conversationId);
-          if (!outcome.blocked) {
-            Alert.alert(strings.safety.reportFailed);
-            return;
-          }
-          // Offering the developer's address is pointless while it is still a
-          // placeholder, so the button is simply absent until one is set.
-          const buttons = canContactDeveloper()
-            ? [
-                { text: strings.common.done },
-                { text: strings.safety.contactDeveloper, onPress: () => void contactDeveloper() },
-              ]
-            : [{ text: strings.common.done }];
-          Alert.alert(strings.safety.reportedTitle, strings.safety.reportedBody(displayName), buttons);
-          navigation.goBack();
-        },
-      },
-    ]);
-  }, [client, peerId, conversationId, displayName, navigation]);
+    if (!peerId) return;
+    confirmBlock(safety, { peerId, name: displayName, peerKey: liveKey }, leaveAfterBlock);
+  }, [peerId, displayName, liveKey, safety, leaveAfterBlock]);
+
+  const onHeaderMenu = useCallback(() => {
+    if (!peerId) return;
+    showSafetyMenu(safety, { peerId, name: displayName, peerKey: liveKey }, openReport, leaveAfterBlock);
+  }, [peerId, displayName, liveKey, safety, openReport, leaveAfterBlock]);
+
+  // Blocked from anywhere else - the Report screen's "Also block" - closes
+  // this conversation too: nothing of theirs stays on screen.
+  useEffect(() => {
+    if (!peerId) return;
+    const check = (): void => {
+      if (safety.isRefused(peerId)) navigation.goBack();
+    };
+    return safety.subscribe(check);
+  }, [peerId, safety, navigation]);
 
   const onCopy = useCallback((message: Message) => {
     // `Clipboard` is deprecated in React Native core but still shipped; moving
@@ -254,6 +282,7 @@ export function ConversationScreen(): React.JSX.Element {
         statusTone={status.tone}
         topInset={insets.top}
         onBack={() => navigation.goBack()}
+        {...(peerId ? { onMenu: onHeaderMenu } : {})}
       />
 
       <KeyboardAvoidingView
@@ -387,6 +416,7 @@ export function ConversationScreen(): React.JSX.Element {
         onCopy={onCopy}
         // Not for your own messages: reporting yourself is not a thing.
         onReport={actionTarget && !isOutgoing(actionTarget) ? onReport : undefined}
+        onBlock={actionTarget && !isOutgoing(actionTarget) ? onBlock : undefined}
         onDelete={(message) => {
           setActionTarget(null);
           remove(message.id);
@@ -528,6 +558,7 @@ function Header({
   statusTone,
   topInset,
   onBack,
+  onMenu,
 }: {
   name: string;
   peerId: string | null;
@@ -536,6 +567,8 @@ function Header({
   statusTone: StatusTone;
   topInset: number;
   onBack: () => void;
+  /** Report or block this person. */
+  onMenu?: () => void;
 }): React.JSX.Element {
   const theme = useTheme();
   return (
@@ -583,6 +616,25 @@ function Header({
             </Label>
           </View>
         </View>
+
+        {onMenu ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={safetyCopy.report.menuLabel(name)}
+            onPress={() => {
+              haptic('selection');
+              onMenu();
+            }}
+            style={({ pressed }) => [
+              { width: BACK_TARGET, height: BACK_TARGET, alignItems: 'center', justifyContent: 'center' },
+              pressed ? { opacity: 0.5 } : null,
+            ]}
+          >
+            <Label variant="title2" tone="accent" accessibilityLabel="">
+              •••
+            </Label>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

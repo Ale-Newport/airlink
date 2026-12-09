@@ -27,7 +27,7 @@ async function run(remoteInstall: string) {
   const client = new AirLinkClient({ appVersion: '1', platform: 'ios', deviceModel: 't' });
   await client.load();
   await client.createProfile('A', null);
-  (client as unknown as { capabilities: unknown }).capabilities = { availableKinds: () => [] };
+  (client as unknown as { capabilities: unknown }).capabilities = { availableKinds: () => [], availableProfiles: () => [] };
   const internals = client as unknown as Internals;
   const local = client.localIdentity.deviceId;
   const weInitiate = local < remoteInstall;

@@ -4,6 +4,8 @@ import { strings } from '@airlink/config';
 import type { Message } from '@airlink/db';
 import { Divider, Label, haptic, useTheme } from '../../ui/index.js';
 import { chatCopy } from './chatStrings.js';
+import { QUICK_REACTIONS } from './chatCenter.js';
+import { safetyCopy } from '../../safety/copy.js';
 
 /**
  * What you can do to one message.
@@ -18,7 +20,6 @@ import { chatCopy } from './chatStrings.js';
  */
 
 /** Deliberately six, and deliberately the six everyone already uses. */
-const QUICK_REACTIONS = ['👍', '❤️', '😂', '‼️', '😮', '🙏'] as const;
 
 const ROW_HEIGHT = 52;
 const EMOJI_TARGET = 44;
@@ -32,6 +33,7 @@ export function MessageActions({
   onCopy,
   onDelete,
   onReport,
+  onBlock,
   onClose,
 }: {
   message: Message | null;
@@ -46,6 +48,8 @@ export function MessageActions({
    * inert row would be the reviewer's first tap.
    */
   onReport?: (message: Message) => void;
+  /** Absent for your own messages, like `onReport`. */
+  onBlock?: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const theme = useTheme();
@@ -142,10 +146,16 @@ export function MessageActions({
                   <>
                     <Divider />
                     <ActionRow
-                      title={strings.chat.report}
+                      title={safetyCopy.report.menuReportMessage}
                       destructive
                       onPress={() => onReport(message)}
                     />
+                  </>
+                ) : null}
+                {onBlock ? (
+                  <>
+                    <Divider />
+                    <ActionRow title={safetyCopy.report.menuBlock(peerName)} destructive onPress={onBlock} />
                   </>
                 ) : null}
               </View>

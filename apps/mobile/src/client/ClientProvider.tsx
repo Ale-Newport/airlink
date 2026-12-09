@@ -7,7 +7,44 @@ import { AirLinkClient } from './AirLinkClient.js';
 import { chatCenterFor } from '../screens/chat/chatCenter.js';
 import { inviteCentreFor } from '../screens/play/inviteCentre.js';
 import { transferCenterFor } from '../screens/share/transferCenter.js';
-import pkg from '../../package.json';
+import { safetyCenterFor } from '../safety/safetyCenter.js';
+import { presentPeerName } from '../safety/present.js';
+import { initAnalytics, track } from '../telemetry/analytics.js';
+import { initDiagnostics, reportError } from '../telemetry/diagnostics.js';
+import { observeConnections } from '../telemetry/observe.js';
+import { APP_VERSION } from '../appInfo.js';
+import { applyAppearance, readAppearance } from '../settings/appearance.js';
+
+/**
+ * Bring up everything that listens for other people, then the radios.
+ *
+ * Called once the person has an identity, has accepted the current Terms of
+ * Use and is not suspended - from startup, from the end of onboarding and from
+ * the terms gate. Never before: the radios are what make this phone visible to
+ * strangers.
+ */
+export async function enterApp(instance: AirLinkClient): Promise<void> {
+  const store = useAppStore.getState();
+  store.setProfile(instance.profile);
+  prepareCentres(instance);
+  store.setPhase(AppPhase.READY);
+  // Radios come up only once there is an identity to advertise, so a first
+  // launch never shows a permission prompt before the screen that explains it.
+  await instance.start();
+  track('discovery_started', {});
+}
+
+/**
+ * The chat, invite, transfer and safety centres listen to the protocol and
+ * write to SQLite; they must exist before the first message, invitation or
+ * offer can arrive, rather than when their tab is first opened. Idempotent.
+ */
+export function prepareCentres(instance: AirLinkClient): void {
+  chatCenterFor(instance);
+  inviteCentreFor(instance);
+  transferCenterFor(instance);
+  safetyCenterFor(instance).start();
+}
 
 /**
  * Owns the client for the app's lifetime and keeps the store in step with it.
@@ -38,7 +75,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
       // is shown in the interface AND sent to the peer in the capability
       // exchange, so a stale one makes the app disagree with the store listing
       // and with the other phone about what it is.
-      appVersion: (pkg as { version?: string }).version ?? '1.0.0',
+      appVersion: APP_VERSION,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
       deviceModel: Platform.OS,
       /**
@@ -78,7 +115,10 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
     let publishTimer: ReturnType<typeof setTimeout> | undefined;
 
     const publishPeers = (): void => {
-      const nearby = instance.nearby();
+      const safety = safetyCenterFor(instance);
+      // Blocked and suspended people are not offered at all: not in Nearby,
+      // not as a Connect button, not as "new device".
+      const nearby = instance.nearby().filter((peer) => !safety.isRefused(peer.peerId) && !safety.isHiddenKey(peer.key));
       const previous = store.getState().peers;
       store.getState().setPeers(
         nearby.map((peer) => {
@@ -91,7 +131,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
             // half-arrived advertisement, because the registry holds those back
             // until they resolve. So it gets an honest label rather than the
             // word "Unknown", which read as "something is wrong".
-            displayName: peer.displayName || strings.home.newDevice,
+            displayName: presentPeerName(peer.displayName, strings.home.newDevice),
             avatarColor: held?.avatarColor ?? null,
             isFriend: peer.peerId !== null,
             nearby: true,
@@ -150,6 +190,8 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
         });
       }),
 
+      observeConnections(instance),
+
       instance.events.on('error', ({ message, fatal }) => {
         if (fatal) store.getState().setPhase(AppPhase.FAILED, message);
       }),
@@ -159,39 +201,33 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
       try {
         const { hasIdentity, hasProfile } = await instance.load();
         if (cancelled) return;
+        // Optional telemetry reads the person's stored choice; both stay off
+        // unless they switched them on.
+        applyAppearance(readAppearance(instance.db.settings));
+        initDiagnostics(instance.db.settings);
+        initAnalytics(instance.db.settings);
+        track('app_opened', {});
+        const safety = safetyCenterFor(instance);
+        instance.sqliteTrust.setModerationCheck((peerId) => safety.isSuspended(peerId));
         // A key with no profile is not a first run - the identity, and therefore
         // every friendship, is intact. Onboarding asks for a name again and
         // keeps the key.
         if (!hasIdentity || !hasProfile) {
           store.getState().setPhase(AppPhase.ONBOARDING);
-        } else {
+        } else if (safety.isSelfSuspended()) {
           store.getState().setProfile(instance.profile);
-          // Before the radios, and before any screen is on top: the chat centre
-          // is what listens to `ChatProtocol` and writes arriving messages to
-          // SQLite. Built lazily by the Chat tab it would not exist until that
-          // tab was first opened, and a message arriving before then would be
-          // acknowledged to the sender and then dropped - the protocol keeps
-          // ids, not bodies. It is cheap, and it has to be listening first.
-          chatCenterFor(instance);
-          // And for exactly the same reason: the invite centre is what listens
-          // for GAME_INVITE and acknowledges it. Built lazily by the Play tab -
-          // which is a LAZY tab - it did not exist until that tab had been
-          // opened, so an invitation arriving first was delivered to nobody and
-          // dropped, while the other phone waited forty-five seconds for an
-          // answer that had nowhere to come from.
-          inviteCentreFor(instance);
-          // And the transfer centre, for the same reason again: a file offer
-          // arriving before the Share tab has ever been opened had nowhere to
-          // land either.
-          transferCenterFor(instance);
-          store.getState().setPhase(AppPhase.READY);
-          // Radios come up only once there is an identity to advertise, so a
-          // first launch never shows a permission prompt before the screen that
-          // explains it.
-          await instance.start();
+          store.getState().setPhase(AppPhase.SUSPENDED);
+          // Keep checking: a lifted suspension is picked up on the next refresh.
+          safety.start();
+        } else if (!safety.hasAcceptedTerms()) {
+          store.getState().setProfile(instance.profile);
+          store.getState().setPhase(AppPhase.TERMS);
+        } else {
+          await enterApp(instance);
         }
         setClient(instance);
       } catch (err) {
+        reportError(err, 'startup');
         if (!cancelled) {
           store.getState().setPhase(AppPhase.FAILED, err instanceof Error ? err.message : String(err));
           setClient(instance);

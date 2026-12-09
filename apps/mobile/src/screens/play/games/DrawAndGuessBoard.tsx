@@ -1,5 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, TextInput, View, type GestureResponderEvent } from 'react-native';
+import { Alert, Pressable, TextInput, View, type GestureResponderEvent } from 'react-native';
+import { screenText } from '@airlink/core';
+import { safetyCopy } from '../../../safety/copy.js';
+import { presentGameText } from '../../../safety/present.js';
 import { Canvas, Path, Skia, type SkPath } from '@shopify/react-native-skia';
 import { Button, Divider, Label, haptic, useTheme } from '../../../ui/index.js';
 import { ChipRow, Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
@@ -136,6 +139,13 @@ export function DrawAndGuessBoard({
   const send = (): void => {
     const text = guess.trim();
     if (text.length === 0) return;
+    // A wrong guess is shown to the other player, so it is a message.
+    const screened = screenText(text, 'game');
+    if (!screened.allowed) {
+      haptic('warning');
+      Alert.alert(safetyCopy.filter.sendTitle, safetyCopy.filter.sendBody(screened.category));
+      return;
+    }
     setGuess('');
     haptic('impactLight');
     dispatch('guess', { text });
@@ -325,7 +335,7 @@ export function DrawAndGuessBoard({
                   ? playText.drawAndGuess.gotIt
                   : entry.kind === GuessKind.CLOSE
                   ? playText.drawAndGuess.close
-                  : entry.text;
+                  : presentGameText(entry.text);
               return (
                 <Label
                   key={`${index}-${entry.text}`}

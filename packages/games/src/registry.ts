@@ -133,7 +133,7 @@ const ENTRIES: GameCatalogueEntry[] = [
   },
   {
     definition: anyGame(pong),
-    blurb: 'The original. First to seven.',
+    blurb: 'Two paddles, one ball. First to seven.',
     typicalMinutes: 4,
     category: GameCategory.REALTIME,
     latencySensitivity: LatencySensitivity.HIGH,

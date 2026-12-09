@@ -17,6 +17,7 @@ import { act, render, screen, userEvent, waitFor } from '@testing-library/react-
 import { strings } from '@airlink/config';
 import App from '../App';
 import { AirLinkClient } from '../src/client/AirLinkClient.js';
+import { safetyCenterFor } from '../src/safety/safetyCenter.js';
 import { AppPhase, useAppStore } from '../src/state/index.js';
 
 /** Everything the vocabulary of failure would look like on screen. */
@@ -33,6 +34,7 @@ async function seedProfile(): Promise<void> {
   const client = new AirLinkClient({ appVersion: '0.1.0', platform: 'ios', deviceModel: 'test' });
   await client.load();
   await client.createProfile('Ada', null);
+  safetyCenterFor(client).acceptTerms();
 }
 
 async function bootToHome(): Promise<void> {

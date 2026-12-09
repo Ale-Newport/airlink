@@ -138,7 +138,7 @@ export const local = {
 
   privacy: {
     title: 'Privacy',
-    lead: `${brand.name} runs entirely on this phone.`,
+    lead: `${brand.name} keeps your conversations on this phone.`,
     doesTitle: 'WHAT IT DOES',
     does: [
       'Talks straight to the phone next to you, over Bluetooth or a shared Wi-Fi network.',
@@ -149,15 +149,15 @@ export const local = {
     doesNotTitle: 'WHAT IT DOES NOT DO',
     doesNot: [
       'No account, no sign-in, no password.',
-      'No server. There is nothing to upload to and nothing to hack.',
+      'No server in between: messages, photos and games go straight from phone to phone.',
       'No location, no contacts, no phone number, no email.',
-      'No advertising identifier, and no analytics or crash reporting.',
-      'No tracking of who you talk to, or when.',
+      'No advertising identifier and no tracking. Usage analytics and crash reports are off unless you turn them on in Settings.',
+      'Only what you choose to report is sent to the AirLink moderation team.',
     ],
     identityTitle: 'HOW YOU ARE IDENTIFIED',
-    identityBody: `Your name and a key made on this phone, and nothing else. The key is not derived from your hardware, your number or anything else that could follow you around. Deleting ${brand.name} deletes it.`,
+    identityBody: `Your name and a key made on this phone, and nothing else. The key is not derived from your hardware, your number or anything else that could follow you around. Settings → Delete All Data on This Phone deletes it.`,
     controlTitle: 'WHAT YOU CONTROL',
-    controlBody: 'Remove a friend, block a device, or clear your history at any time in Settings. There is no copy anywhere else.',
+    controlBody: 'Remove a friend, block someone, clear your history, or delete everything at any time in Settings. Your conversations have no copy anywhere else.',
   },
 
   security: {
@@ -222,7 +222,7 @@ export const local = {
      */
     notificationsUnsupported: 'This version of the app cannot show notifications.',
     /** Said plainly: nothing about a notification leaves the phone. */
-    notificationsPrivacy: 'Notifications are made on this device from messages that are already on it. Nothing is sent anywhere.',
+    notificationsPrivacy: 'Notifications are made on this device from messages that are already on it. No push service is involved.',
     avatarSection: 'YOUR COLOUR',
     historySection: 'HISTORY',
     aboutSection: 'ABOUT',

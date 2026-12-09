@@ -37,3 +37,6 @@ export * from './files/index.js';
 export * from './sync/index.js';
 export * from './mesh/index.js';
 export * from './presence/index.js';
+
+// Safety: offline content filter and flood protection
+export * from './safety/index.js';

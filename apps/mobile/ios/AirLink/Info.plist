@@ -34,7 +34,7 @@
 		<true/>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>AirLink uses Bluetooth to find friends nearby and to talk to their phones directly. Your location is not used or shared, and nothing is sent to the internet.</string>
+	<string>AirLink uses Bluetooth to find friends nearby and to talk to their phones directly. Your location is not used or shared.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_airlink._tcp</string>

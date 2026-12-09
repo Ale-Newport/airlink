@@ -34,7 +34,23 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     reactNativeDelegate = delegate
     reactNativeFactory = factory
 
+    recordDistribution()
     return true
+  }
+
+  /**
+   * Tells the JavaScript side which channel this build reached the phone
+   * through, so a crash report can be filed under Debug, TestFlight or App
+   * Store. Read with `Settings.get('AirLinkDistribution')`. A TestFlight build
+   * carries a sandbox receipt; an App Store build does not.
+   */
+  private func recordDistribution() {
+#if DEBUG
+    let channel = "debug"
+#else
+    let channel = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "testflight" : "production"
+#endif
+    UserDefaults.standard.set(channel, forKey: "AirLinkDistribution")
   }
 
   func application(
@@ -65,12 +81,42 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     self.window = window
 
     // `startReactNative` installs the root view controller and makes the window
-    // key and visible.
+    // key and visible. A universal link that launched the app arrives here,
+    // not in the app delegate; handing it over as launch options is what
+    // `Linking.getInitialURL()` reads.
     factory.startReactNative(
       withModuleName: "AirLink",
       in: window,
-      launchOptions: nil
+      launchOptions: Self.launchOptions(from: connectionOptions)
     )
+  }
+
+  /// A universal link (https://ale-newport.github.io/airlink/games/...) while running.
+  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    guard userActivity.activityType == NSUserActivityTypeBrowsingWeb else { return }
+    _ = RCTLinkingManager.application(UIApplication.shared, continue: userActivity) { _ in }
+  }
+
+  /// A custom-scheme URL while running. AirLink registers none today; kept so
+  /// one added later reaches JavaScript without another native change.
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    guard let context = URLContexts.first else { return }
+    _ = RCTLinkingManager.application(UIApplication.shared, open: context.url, options: [:])
+  }
+
+  private static func launchOptions(from options: UIScene.ConnectionOptions) -> [UIApplication.LaunchOptionsKey: Any]? {
+    if let activity = options.userActivities.first(where: { $0.activityType == NSUserActivityTypeBrowsingWeb }) {
+      return [
+        .userActivityDictionary: [
+          "UIApplicationLaunchOptionsUserActivityKey": activity,
+          UIApplication.LaunchOptionsKey.userActivityType.rawValue: activity.activityType,
+        ] as [String: Any]
+      ]
+    }
+    if let url = options.urlContexts.first?.url {
+      return [.url: url]
+    }
+    return nil
   }
 }
 

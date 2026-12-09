@@ -13,6 +13,10 @@ export const AppPhase = {
   LOADING: 'loading',
   /** No identity yet: show onboarding. */
   ONBOARDING: 'onboarding',
+  /** Identity exists, but the current Terms of Use are not accepted yet. */
+  TERMS: 'terms',
+  /** The developer has suspended this identity. */
+  SUSPENDED: 'suspended',
   READY: 'ready',
   /** Something went wrong badly enough that the app cannot continue. */
   FAILED: 'failed',

@@ -14,11 +14,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { strings } from '@airlink/config';
 import { Button, Gap, Label, Row, Screen, haptic, useTheme } from '../../ui/index.js';
-import { useClient } from '../../client/ClientProvider.js';
+import { prepareCentres, useClient } from '../../client/ClientProvider.js';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { safetyCopy } from '../../safety/copy.js';
+import { setAnalyticsEnabled, track } from '../../telemetry/analytics.js';
+import { setDiagnosticsEnabled } from '../../telemetry/diagnostics.js';
+import type { TermsChoices } from '../safety/TermsAgreement.js';
+import { TermsStep } from './TermsStep.js';
 import { AppPhase, useAppStore } from '../../state/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { onboardingCopy } from './copy.js';
-import { isUsableName, normaliseName } from './name.js';
+import { isUsableName, nameProblem, normaliseName } from './name.js';
 import { ProgressBar } from './ProgressBar.js';
 import { WelcomeStep } from './WelcomeStep.js';
 import { NameStep } from './NameStep.js';
@@ -28,8 +34,10 @@ import { PermissionsStep, type OnboardingTrouble } from './PermissionsStep.js';
 /**
  * First run.
  *
- * Four steps in a pager: who we are, who you are, what you look like, and the
- * two permissions that make any of it work. It is short on purpose - the app
+ * Five steps in a pager: who we are, the rules everyone agrees to, who you
+ * are, what you look like, and the two permissions that make any of it work.
+ * The rules come before anything that could reach another person: nothing is
+ * advertised until they are accepted, and the box starts unticked. It is short on purpose - the app
  * only earns its explanation once two phones are in the same room.
  *
  * The one structural decision worth knowing about: a step is only *rendered*
@@ -40,13 +48,14 @@ import { PermissionsStep, type OnboardingTrouble } from './PermissionsStep.js';
 
 const Step = {
   WELCOME: 0,
-  NAME: 1,
-  AVATAR: 2,
-  PERMISSIONS: 3,
+  TERMS: 1,
+  NAME: 2,
+  AVATAR: 3,
+  PERMISSIONS: 4,
 } as const;
 type Step = (typeof Step)[keyof typeof Step];
 
-const STEP_COUNT = 4;
+const STEP_COUNT = 5;
 
 /**
  * Bringing the radios up must not be able to hang the first run. If the native
@@ -138,14 +147,24 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
    * may change once, rather than a spinner on a decorative screen.
    */
   const [peerId, setPeerId] = useState<string | null>(null);
+  const [terms, setTerms] = useState<TermsChoices>({ agreed: false, analytics: false, diagnostics: false });
 
   const name = normaliseName(rawName);
   const nameReady = isUsableName(rawName);
+  const nameIssue = nameProblem(rawName) === 'offensive' ? safetyCopy.filter.nameOffensive : null;
 
-  // Everything past the name is reachable only once there is a name, and the
-  // current page always stays reachable so clearing the field cannot yank the
-  // ground out from under someone standing on it.
-  const unlocked = Math.max(nameReady ? Step.PERMISSIONS : Step.NAME, step);
+  // Everything past the rules is reachable only once they are accepted, and
+  // everything past the name only once there is a name. The current page
+  // always stays reachable so clearing the field cannot yank the ground out
+  // from under someone standing on it.
+  const unlocked = Math.max(
+    !terms.agreed ? Step.TERMS : nameReady ? Step.PERMISSIONS : Step.NAME,
+    step,
+  );
+
+  useEffect(() => {
+    track('onboarding_started', {});
+  }, []);
 
   // Set on the way in as well as cleared on the way out: an effect that only
   // ever writes `false` is permanently false after the first mount/unmount/
@@ -229,6 +248,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
       if (radiosUp) store.setRadios({ detail: null });
       store.setProfile(client.profile);
       store.setPhase(AppPhase.READY);
+      track('onboarding_completed', {});
       // Reset rather than navigate: there is no going back to a first run.
       navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
     },
@@ -237,6 +257,10 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
 
   const finish = useCallback(async () => {
     if (busy) return;
+    if (!terms.agreed) {
+      goTo(Step.TERMS);
+      return;
+    }
     if (!nameReady) {
       goTo(Step.NAME);
       return;
@@ -258,6 +282,16 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
         return;
       }
     }
+
+    // Recorded only now, with an identity to attach it to; nothing social
+    // starts before this line.
+    const safety = safetyCenterFor(client);
+    if (!safety.hasAcceptedTerms()) {
+      if (terms.diagnostics) setDiagnosticsEnabled(true);
+      if (terms.analytics) setAnalyticsEnabled(true);
+      safety.acceptTerms();
+    }
+    prepareCentres(client);
 
     try {
       // This is the call that raises the operating system's prompts.
@@ -284,7 +318,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
     // reported in, the honest gesture is the quieter one.
     haptic(radiosUp ? 'success' : 'impactLight');
     enter(radiosUp);
-  }, [busy, nameReady, name, color, client, enter, goTo]);
+  }, [busy, terms, nameReady, name, color, client, enter, goTo]);
 
   const continueAnyway = useCallback(() => {
     // Declining a permission is not a reason to be held on this screen. The
@@ -297,7 +331,17 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
     switch (step) {
       case Step.WELCOME:
         return (
-          <Button title={strings.onboarding.getStarted} onPress={() => goTo(Step.NAME)} />
+          <Button title={strings.onboarding.getStarted} onPress={() => goTo(Step.TERMS)} />
+        );
+
+      case Step.TERMS:
+        return (
+          <Button
+            title={safetyCopy.terms.continue}
+            onPress={() => goTo(Step.NAME)}
+            disabled={!terms.agreed}
+            disabledReason={safetyCopy.terms.mustAgree}
+          />
         );
 
       case Step.NAME:
@@ -306,7 +350,7 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
             title={strings.onboarding.nameContinue}
             onPress={() => goTo(Step.AVATAR)}
             disabled={!nameReady}
-            disabledReason={onboardingCopy.nameRequired}
+            disabledReason={nameIssue ?? onboardingCopy.nameRequired}
           />
         );
 
@@ -400,12 +444,21 @@ export function OnboardingScreen({ navigation }: Props): React.JSX.Element {
           style={{ flex: 1 }}
         >
           <WelcomeStep width={width} />
+          {unlocked >= Step.TERMS ? (
+            <TermsStep
+              width={width}
+              choices={terms}
+              onChange={setTerms}
+              onOpen={(doc) => navigation.navigate('Legal', { doc })}
+            />
+          ) : null}
           {unlocked >= Step.NAME ? (
             <NameStep
               width={width}
               active={step === Step.NAME}
               value={rawName}
               onChange={setRawName}
+              problem={nameIssue}
               onSubmit={() => {
                 if (nameReady) goTo(Step.AVATAR);
               }}

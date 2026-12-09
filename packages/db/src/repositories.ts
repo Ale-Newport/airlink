@@ -80,6 +80,8 @@ export interface Message {
   fileId: string | null;
   deleted: boolean;
   outboundSeq: number | null;
+  /** Why the message is hidden from view, or null when it is shown. */
+  hiddenReason: 'filter' | 'blocked' | null;
 }
 
 export interface Reaction {
@@ -479,7 +481,21 @@ export class MessageRepository {
       fileId: strOrNull(row.file_id),
       deleted: bool(row.deleted),
       outboundSeq: numOrNull(row.outbound_seq),
+      hiddenReason: (strOrNull(row.hidden_reason) as Message['hiddenReason']) ?? null,
     };
+  }
+
+  /** Hide every message a peer sent in a conversation, at once. Returns how many. */
+  hideFromSender(senderPeerId: string, reason: 'filter' | 'blocked'): number {
+    const result = this.db
+      .prepare('UPDATE messages SET hidden_reason = ? WHERE sender_peer_id = ? AND hidden_reason IS NULL')
+      .run(reason, senderPeerId);
+    return result.changes;
+  }
+
+  /** Show a sender's blocked messages again, after an unblock. */
+  unhideFromSender(senderPeerId: string): void {
+    this.db.prepare("UPDATE messages SET hidden_reason = NULL WHERE sender_peer_id = ? AND hidden_reason = 'blocked'").run(senderPeerId);
   }
 
   private nextSortKey(conversationId: string): number {
@@ -508,6 +524,7 @@ export class MessageRepository {
     fileId?: string | null;
     outboundSeq?: number | null;
     incrementUnread?: boolean;
+    hiddenReason?: 'filter' | 'blocked' | null;
   }): Message {
     return this.db.transaction(() => {
       const existing = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(input.id);
@@ -517,8 +534,8 @@ export class MessageRepository {
       this.db
         .prepare(
           `INSERT INTO messages
-             (id, conversation_id, sender_peer_id, kind, body, sent_at, received_at, sort_key, status, reply_to_id, file_id, outbound_seq)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+             (id, conversation_id, sender_peer_id, kind, body, sent_at, received_at, sort_key, status, reply_to_id, file_id, outbound_seq, hidden_reason)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           input.id,
@@ -533,6 +550,7 @@ export class MessageRepository {
           input.replyToId ?? null,
           input.fileId ?? null,
           input.outboundSeq ?? null,
+          input.hiddenReason ?? null,
         );
 
       this.db

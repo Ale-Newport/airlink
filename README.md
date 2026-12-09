@@ -17,7 +17,8 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-1%2C700%2B-brightgreen)
 
-**[▶ Live demo: run the real protocol in your browser](https://ale-newport.github.io/airlink/)** ·
+**[Website](https://ale-newport.github.io/airlink/)** ·
+**[▶ Live demo: run the real protocol in your browser](https://ale-newport.github.io/airlink/demo/)** ·
 [How it works](#how-it-is-built) ·
 [Security](#security) ·
 [Contributing](CONTRIBUTING.md)
@@ -32,8 +33,10 @@ You and a friend get on a plane. You both switch to airplane mode. You open
 AirLink. The phones find each other, connect, and you can talk, send photos,
 play chess, and watch the same film in step for the whole flight.
 
-Nothing touches the internet. There is no account, no server, and no cloud —
-not as a fallback, not for sign-in, not for anything.
+Your conversations never touch the internet. There is no account and no cloud —
+not as a fallback, not for sign-in. The only things that ever go online are a
+safety report you choose to send, and — only if you switch them on — anonymous
+usage analytics and crash reports.
 
 | | |
 |---|---|
@@ -41,7 +44,8 @@ not as a fallback, not for sign-in, not for anything.
 | 🎮 **Play** | 28 real multiplayer games, shelved by what they are and by what the link can carry |
 | 📤 **Share** | Chunked, resumable, verified file transfer with a real ETA |
 | 🎬 **Sync** | Watch the same local video in step, to within tens of milliseconds |
-| 🔒 **Private** | End-to-end encrypted, no account, nothing leaves the device |
+| 🔒 **Private** | End-to-end encrypted, no account, conversations never leave the two phones |
+| 🛡️ **Safe** | Terms before anything social, on-device filtering, report and block everywhere, 24-hour moderation |
 | ✈️ **Offline** | Designed for airplane mode, not merely tolerant of it |
 
 <p align="center">
@@ -89,7 +93,7 @@ git clone https://github.com/Ale-Newport/airlink.git && cd airlink && npx -y pnp
 That runs the real protocol between two simulated phones: handshake, packet
 loss, a dropped link, a Bluetooth-to-Wi-Fi switch mid-conversation and a
 100 KB transfer over a 180-byte MTU. It prints a PASS for each check. The same
-code runs in the [live demo](https://ale-newport.github.io/airlink/).
+code runs in the [live demo](https://ale-newport.github.io/airlink/demo/).
 
 ### Develop
 
@@ -151,9 +155,12 @@ the BLE paths are what genuinely need a second phone.
 ```
 apps/mobile          React Native 0.87 + TypeScript. Screens and design system.
 packages/core        Pure TypeScript: protocol, crypto, transports, sessions, features
-packages/games       12 deterministic games + the engine and conformance suite
+packages/games       28 deterministic games, the engine, conformance suite and public game index
 packages/db          SQLite schema, migrations, typed repositories
-packages/config      Branding, theme and strings — one place to rename the app
+packages/config      Branding, theme, strings, legal texts and online service keys
+supabase/            Moderation backend: Edge Functions, schema, RLS, tests
+moderation/admin/    Static moderation console (email-code sign-in)
+site/                The official website (GitHub Pages), with the demo under /demo/
 native/              Swift (CoreBluetooth, Network.framework) and Kotlin (BLE, NSD, Wi-Fi Direct)
 docs/                Architecture, protocol, security, transports, platforms, testing
 ```
@@ -217,7 +224,7 @@ Reversi · Dots & Boxes
 **Puzzles** Code Breaker · Memory Duel · Sliding Puzzle Race
 **Party** Draw & Guess
 **Just the two of you** Would You Rather · Most Likely To · This or That
-**Real-time** Pong · Air Hockey · 8-Ball
+**Real-time** Paddle Rally · Air Hockey · 8-Ball
 
 A game is a **deterministic reducer**: same start, same actions, same result on
 both devices. Turn-based games send only moves; realtime games run an
@@ -226,7 +233,7 @@ shared conformance suite that checks determinism, purity, wire round-tripping,
 resistance to a cheating peer, and termination — across dozens of seeds.
 
 **The catalogue knows what the link can carry.** A game of chess does not notice
-forty milliseconds of Bluetooth jitter; a game of Pong is ruined by it. So each
+forty milliseconds of Bluetooth jitter; a game of Paddle Rally is ruined by it. So each
 game declares its latency sensitivity, and on a slow link the ones that will
 feel good come first while the ones that will not are marked *Best over Wi-Fi* —
 reordered and labelled, never hidden.
@@ -251,6 +258,10 @@ reason. [`docs/GAMES.md`](docs/GAMES.md).
 | [FILE_TRANSFER.md](docs/FILE_TRANSFER.md) · [SYNC.md](docs/SYNC.md) | The two hardest features |
 | [TESTING.md](docs/TESTING.md) | How to test a P2P app without two phones |
 | [APP_STORE.md](docs/APP_STORE.md) | Shipping it: submission, export compliance, and the two guidelines most likely to reject a P2P app |
+| [moderation/](docs/moderation/BACKEND.md) | The moderation backend, runbook and incident response |
+| [analytics/](docs/analytics/POSTHOG_SETUP.md) | Opt-in analytics ([PostHog](docs/analytics/POSTHOG_SETUP.md)) and crash reports ([Sentry](docs/analytics/SENTRY_SETUP.md)) |
+| [WEBSITE.md](docs/WEBSITE.md) | The official website: build, test, deploy |
+| [testing/](docs/testing/TEST_REPORT.md) | Test report and the physical-device test plan |
 
 ---
 

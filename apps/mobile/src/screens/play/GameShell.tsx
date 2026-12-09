@@ -5,6 +5,7 @@ import { strings } from '@airlink/config';
 import { Button, Gap, Label, StatusBanner, useTheme } from '../../ui/index.js';
 import { LiveDot, MIN_TARGET } from './boardKit.js';
 import { playText } from './strings.js';
+import { safetyCopy } from '../../safety/copy.js';
 
 /**
  * The scene a game is played inside.
@@ -48,6 +49,8 @@ export interface GameShellProps {
   readonly onExit: () => void;
   /** Shown above the board: a rematch offer, a banner, anything transient. */
   readonly banner?: React.ReactNode;
+  /** Report or block the other player. Absent until they are known. */
+  readonly onSafetyMenu?: () => void;
   /**
    * The board.
    *
@@ -66,6 +69,7 @@ export function GameShell({
   scoreLine,
   onExit,
   banner,
+  onSafetyMenu,
   children,
 }: GameShellProps): React.JSX.Element {
   const theme = useTheme();
@@ -137,8 +141,25 @@ export function GameShell({
           ) : null}
         </View>
 
-        {/* Balances the exit control so the title sits centred. */}
-        <View style={{ minWidth: MIN_TARGET }} />
+        {onSafetyMenu && opponentName ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={safetyCopy.report.menuLabel(opponentName)}
+            onPress={onSafetyMenu}
+            hitSlop={theme.spacing.md}
+            style={({ pressed }) => [
+              { minHeight: MIN_TARGET, minWidth: MIN_TARGET, justifyContent: 'center', alignItems: 'flex-end' },
+              pressed ? { opacity: 0.6 } : null,
+            ]}
+          >
+            <Label variant="headline" tone="accent" accessibilityLabel="">
+              •••
+            </Label>
+          </Pressable>
+        ) : (
+          // Balances the exit control so the title sits centred.
+          <View style={{ minWidth: MIN_TARGET }} />
+        )}
       </View>
 
       {(turnLine ?? scoreLine) ? (

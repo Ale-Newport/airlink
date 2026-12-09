@@ -312,6 +312,19 @@ ALTER TABLE peers ADD COLUMN self_advertisement_key BLOB;
 ALTER TABLE peers ADD COLUMN paired_at INTEGER;
 `,
   },
+  {
+    version: 3,
+    name: 'hidden messages for the content filter',
+    up: `
+-- A received message the on-device filter refused (abusive language, threats,
+-- hate speech, sexual content) or that arrived from someone since blocked. The
+-- row is kept so that it can be reported with its evidence, and every screen
+-- shows a placeholder instead of the text. NULL means visible.
+--   'filter'   the content filter refused it
+--   'blocked'  the sender is blocked
+ALTER TABLE messages ADD COLUMN hidden_reason TEXT;
+`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

@@ -280,7 +280,8 @@ function concede(
 
 export const pong: GameDefinition<PongState, PongAction> = {
   id: 'pong',
-  name: 'Pong',
+  // "Pong" is an Atari trademark (App Store 5.2.1); the id stays 'pong' so older builds still match.
+  name: 'Paddle Rally',
   protocolVersion: 1,
   mode: GameMode.REALTIME,
   minPlayers: 2,

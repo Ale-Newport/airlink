@@ -20,6 +20,8 @@ import { useClient } from '../../client/ClientProvider.js';
 import { selectPeers, useAppStore } from '../../state/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
 import { local } from './localStrings.js';
+import { safetyCenterFor } from '../../safety/safetyCenter.js';
+import { safetyCopy } from '../../safety/copy.js';
 import { SCANNING_IS_SUPPORTED } from './ScannerCamera.js';
 import { Chevron, Group, NavRow, Sheet, formatSeen, verificationOf } from './shared.js';
 
@@ -66,9 +68,8 @@ export function FriendsScreen(): React.JSX.Element {
       // so the blocked section reads the peer table directly. Without this,
       // blocking would be a one-way door.
       setBlocked(
-        client.db.peers
-          .listAll()
-          .filter((peer) => peer.trustState === 'blocked')
+        safetyCenterFor(client)
+          .blockedPeople()
           .map((peer) => ({ peerId: peer.peerId, displayName: peer.displayName })),
       );
     } catch {
@@ -124,7 +125,9 @@ export function FriendsScreen(): React.JSX.Element {
           style: 'destructive',
           onPress: () => {
             try {
-              client.trustStore.block(friend.peerId);
+              // Through the safety centre, so the block also drops the live
+              // session, hides their messages and is reported like any other.
+              safetyCenterFor(client).block(friend.peerId, friend.displayName);
               haptic('warning');
             } catch {
               Alert.alert(local.friends.blockFailedTitle(friend.displayName), local.friends.actionFailedBody);
@@ -155,7 +158,7 @@ export function FriendsScreen(): React.JSX.Element {
   const unblock = useCallback(
     (peer: { peerId: string; displayName: string }) => {
       try {
-        client.trustStore.unblock(peer.peerId);
+        safetyCenterFor(client).unblock(peer.peerId);
         haptic('success');
       } catch {
         Alert.alert(local.friends.unblockFailedTitle(peer.displayName), local.friends.actionFailedBody);
@@ -278,6 +281,22 @@ export function FriendsScreen(): React.JSX.Element {
           onPress={() => {
             const friend = acting;
             if (friend) afterSheet(() => confirmRemove(friend));
+          }}
+        />
+        <NavRow
+          title={acting ? safetyCopy.report.menuReport(acting.displayName) : ''}
+          destructive
+          onPress={() => {
+            const friend = acting;
+            if (friend)
+              afterSheet(() =>
+                navigation.navigate('Report', {
+                  peerId: friend.peerId,
+                  name: friend.displayName,
+                  content: { kind: 'profile' },
+                  from: 'friends',
+                }),
+              );
           }}
         />
         <NavRow

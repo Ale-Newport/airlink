@@ -23,6 +23,7 @@ import { act, render, screen, userEvent, waitFor } from '@testing-library/react-
 import { brand, strings } from '@airlink/config';
 import App from '../App';
 import { AppPhase, useAppStore } from '../src/state/index.js';
+import { safetyCopy } from '../src/safety/copy.js';
 
 /** Let the client's asynchronous load settle, whatever it decides. */
 async function settle(): Promise<void> {
@@ -73,12 +74,31 @@ test('the first screen never calls being offline an error', async () => {
   }
 });
 
+test('the rules come before anything social, and the box starts unticked', async () => {
+  const user = userEvent.setup();
+  await render(<App />);
+  await settle();
+
+  await user.press(screen.getByText(strings.onboarding.getStarted));
+  const agree = screen.getByLabelText(safetyCopy.terms.agree);
+  expect(agree.props.accessibilityState).toEqual(expect.objectContaining({ checked: false }));
+  // Continue does nothing until the person ticks the box themselves.
+  await user.press(screen.getByText(safetyCopy.terms.continue));
+  expect(screen.queryByLabelText(strings.onboarding.namePlaceholder)).toBeNull();
+  await user.press(agree);
+  expect(screen.getByLabelText(safetyCopy.terms.agree).props.accessibilityState).toEqual(
+    expect.objectContaining({ checked: true }),
+  );
+});
+
 test('a name and a colour is the whole of onboarding, and it ends on the home screen', async () => {
   const user = userEvent.setup();
   await render(<App />);
   await settle();
 
   await user.press(screen.getByText(strings.onboarding.getStarted));
+  await user.press(screen.getByLabelText(safetyCopy.terms.agree));
+  await user.press(screen.getByText(safetyCopy.terms.continue));
   await user.type(screen.getByLabelText(strings.onboarding.namePlaceholder), 'Ada');
   await user.press(screen.getByText(strings.onboarding.nameContinue));
 

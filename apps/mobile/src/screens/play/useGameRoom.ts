@@ -45,6 +45,7 @@ import {
   type GameInvite,
 } from './gameProtocol.js';
 import { lerpFor } from './realtime.js';
+import { presentPeerName } from '../../safety/present.js';
 
 /**
  * One game, from the invite to the rematch.
@@ -228,7 +229,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
   const handle = client.peer(peerKey);
   const localPlayer = profile?.peerId ?? '';
   const remotePlayer = handle?.session.peerId ?? null;
-  const opponentName = handle?.session.capabilities?.displayName || peerView?.displayName || '';
+  const opponentName = presentPeerName(handle?.session.capabilities?.displayName || peerView?.displayName || '', '');
 
   const nameFor = useCallback(
     (player: PlayerId): string => (player === localPlayer ? profile?.displayName ?? '' : opponentName),

@@ -19,8 +19,11 @@ export function NameStep({
   value,
   onChange,
   onSubmit,
+  problem = null,
 }: {
   width: number;
+  /** Why the name cannot be used, shown under the field. */
+  problem?: string | null;
   /** True when this is the step the user is actually looking at. */
   active: boolean;
   value: string;
@@ -96,6 +99,14 @@ export function NameStep({
           },
         ]}
       />
+      {problem ? (
+        <>
+          <Gap size="sm" />
+          <Label variant="footnote" tone="danger">
+            {problem}
+          </Label>
+        </>
+      ) : null}
     </ScrollView>
   );
 }
