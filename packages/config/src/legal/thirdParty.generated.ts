@@ -234,7 +234,7 @@ export const THIRD_PARTY: readonly ThirdParty[] = [
   { name: "convert-source-map", version: "2.0.0", license: "MIT", url: "https://github.com/thlorenz/convert-source-map" },
   { name: "core-js-compat", version: "3.50.0", license: "MIT", url: "https://github.com/zloirock/core-js" },
   { name: "cosmiconfig", version: "9.0.2", license: "MIT", url: "https://github.com/cosmiconfig/cosmiconfig" },
-  { name: "cross-spawn", version: "7.0.6", license: "MIT", url: "https://github.com/moxystudio/node-cross-spawn" },
+  { name: "cross-spawn", version: "7.1.2", license: "MIT", url: "https://github.com/moxystudio/node-cross-spawn" },
   { name: "css-select", version: "5.2.2", license: "BSD-2-Clause", url: "https://github.com/fb55/css-select" },
   { name: "css-tree", version: "1.1.3", license: "MIT", url: "https://github.com/csstree/csstree" },
   { name: "css-what", version: "6.2.2", license: "BSD-2-Clause", url: "https://github.com/fb55/css-what" },
