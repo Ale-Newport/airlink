@@ -319,16 +319,19 @@ with `deno run --allow-write=supabase/functions/_shared supabase/scripts/make-te
 
 | Data | Where | Kept |
 |---|---|---|
-| Reference, kind, category, peer ids, app version/build/platform, device and server times, status, resolution | `reports` | indefinitely (proposed) |
-| Reporter's description, reported content text, subject display name, website subject description, web contact email | `reports` | until 180 days after the report is resolved (**proposed default, owner to confirm**), then erased by `purge_expired()` daily at 03:15 UTC |
-| Moderator actions (who, what, when, notes and reasons) | `moderation_actions` | indefinitely (proposed); append-only |
-| Suspensions and bans | `suspensions` | indefinitely, lifted ones included, as a record |
+| Reference, kind, category, peer ids, app version/build/platform, device and server times, status, resolution | `reports` | one year after the report is resolved (block notices: one year after they arrive), unless a suspension or ban of the subject is still kept; then deleted by `purge_expired()` |
+| Reporter's description, reported content text, subject display name, website subject description, web contact email | `reports` | until 180 days after the report is resolved, then erased by `purge_expired()` daily at 03:15 UTC |
+| Moderator actions (who, what, when, notes and reasons) | `moderation_actions` | append-only; deleted only by `purge_expired()`, together with the report or decision they are about |
+| Suspensions and bans | `suspensions` | while in force and one year after they are lifted or run out; bans in force are kept |
 | Salted hash of a web client's address | `rate_limits` | 24 hours |
 | Moderator emails | Supabase Auth | while they are moderators |
 | IP addresses | nowhere in this schema. Supabase keeps platform request logs for a short time (see their docs). | |
 
-Unresolved reports are never purged (they should never stay unresolved). To
-change the retention, edit the default in `moderation_private.purge_expired()`
+Unresolved reports are never purged (they should never stay unresolved); the
+one exception is a block notice nobody resolved, deleted a year after it
+arrived. The audit log stays append-only: only `purge_expired()` can delete
+from it, through a transaction-local flag its trigger checks. To
+change the retention, edit the defaults in `moderation_private.purge_expired()`
 with a new migration and update the privacy policy
 (`packages/config/src/legal/`). Notifications to Resend and ntfy carry only
 the reference, kind, category and times.

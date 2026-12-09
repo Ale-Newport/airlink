@@ -129,7 +129,7 @@ outcomes, pick the milder one and add a note, unless someone may be in danger.
 - Resolutions and notes should describe the decision, not repeat the content
   ("threat of violence, banned", not the threat itself).
 - The free text of resolved reports is erased automatically 180 days after
-  resolution (proposed default, see BACKEND.md). If a report is needed longer
+  resolution, and the whole report one year after it (see BACKEND.md). If a report is needed longer
   (for example, police asked for it), record that in a note and export only
   what was asked, through the process below.
 - A web reporter's contact email is only for replying about that report.

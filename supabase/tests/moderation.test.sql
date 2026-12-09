@@ -2,7 +2,7 @@
 -- alerts and retention. Run with `supabase test db`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(78);
+select plan(86);
 
 -- Start from empty tables so counts do not depend on whatever a local stack
 -- already holds (e.g. after the e2e run). Everything is rolled back at the end.
@@ -193,6 +193,37 @@ select is(moderation_private.purge_expired(), 1, 'one resolved report is past re
 select is((select row(description, content_text, subject_display_name)::text from public.reports where reference = 'AL-0000-0001'),
   row(null::text, null::text, null::text)::text, 'its text is erased');
 select is((select count(*)::int from public.rate_limits where key = 'old'), 0, 'rate-limit rows older than 24h are purged');
+
+-- Decisions: kept while in force and one year after they end; closed reports
+-- one year after closing unless a decision about that person is still kept.
+insert into public.suspensions (peer_id, status, reason, created_at, lifted_at) values
+  ('K000000000000001', 'suspended', 'lifted long ago', now() - interval '2 years', now() - interval '13 months');
+insert into public.suspensions (peer_id, status, reason, until, created_at) values
+  ('E000000000000001', 'suspended', 'ran out long ago', now() - interval '13 months', now() - interval '2 years');
+insert into public.suspensions (peer_id, status, reason, created_at) values
+  ('B000000000000001', 'banned', 'banned', now() - interval '3 years');
+insert into public.reports (reference, kind, category, reporter_peer_id, subject_peer_id, received_at, status, resolved_at) values
+  ('AL-7000-0001', 'report', 'harassment', 'R000000000000001', 'K000000000000001', now() - interval '2 years', 'actioned', now() - interval '13 months'),
+  ('AL-7000-0002', 'report', 'harassment', 'R000000000000001', 'B000000000000001', now() - interval '3 years', 'actioned', now() - interval '2 years'),
+  ('AL-7000-0003', 'report', 'spam', 'R000000000000001', 'N000000000000001', now() - interval '100 days', 'dismissed', now() - interval '100 days'),
+  ('AL-7000-0004', 'block', 'blocked', 'R000000000000001', 'N000000000000002', now() - interval '13 months', 'open', null);
+insert into public.moderation_actions (report_id, subject_peer_id, action, created_at)
+  select id, subject_peer_id, 'action_taken', now() - interval '13 months' from public.reports where reference = 'AL-7000-0001';
+insert into public.moderation_actions (subject_peer_id, action, created_at) values
+  ('K000000000000001', 'suspend', now() - interval '2 years');
+select lives_ok('select moderation_private.purge_expired()', 'the retention purge runs');
+select is((select count(*)::int from public.suspensions where peer_id in ('K000000000000001', 'E000000000000001')), 0,
+  'decisions that ended more than a year ago are deleted');
+select is((select count(*)::int from public.suspensions where peer_id = 'B000000000000001'), 1, 'a ban in force is kept');
+select is((select count(*)::int from public.reports where reference in ('AL-7000-0001', 'AL-7000-0004')), 0,
+  'old closed reports and old block notices are deleted');
+select is((select count(*)::int from public.reports where reference in ('AL-7000-0002', 'AL-7000-0003')), 2,
+  'reports about a banned person, and recent ones, are kept');
+select is((select count(*)::int from public.moderation_actions where subject_peer_id = 'K000000000000001'), 0,
+  'the audit entries about an expired decision are deleted');
+select ok(exists (select 1 from public.moderation_actions where action = 'purge' and subject_peer_id is null
+                  and detail ? 'decision_retention'), 'the purge leaves one entry that names no one');
+select throws_ok('delete from public.moderation_actions', '42501', null, 'outside the purge the audit log is still append-only');
 
 -- ------------------------------------------------- global web-report ceiling
 select is((select count(*)::int from generate_series(1, 45) i
