@@ -608,10 +608,16 @@ html {
   position: relative;
   align-self: center;
 }
+.hero-node {
+  /* The phone's size comes from its column, but the frame's radii and padding
+     need a length: a percentage there is read against both width and height,
+     which turns the corners into long ellipses. */
+  container-type: inline-size;
+}
 .hero-node .device {
   /* Whole phones, never cut off by the edge of the band: a frame that runs off
      the bottom loses its corners and reads as a folded page. */
-  --w: 100%;
+  --w: 100cqw;
   width: 100%;
   z-index: 1;
 }
@@ -1324,8 +1330,11 @@ html {
   gap: clamp(32px, 6vw, 88px);
   align-items: center;
 }
+.devices-media {
+  container-type: inline-size;
+}
 .devices .ipad {
-  --w: 100%;
+  --w: 100cqw;
 }
 .device-list {
   list-style: none;
