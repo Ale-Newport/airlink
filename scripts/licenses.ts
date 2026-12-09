@@ -91,12 +91,26 @@ function repositoryUrl(dir: string | undefined, homepage: string | undefined): s
   return homepage && /^https?:\/\//.test(homepage) ? homepage.replace(/^http:/, 'https:') : '';
 }
 
+function isPlatformBinary(dir: string | undefined): boolean {
+  if (!dir || !existsSync(join(dir, 'package.json'))) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { os?: unknown; cpu?: unknown };
+    return pkg.os !== undefined || pkg.cpu !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 const rows: { name: string; version: string; license: string; url: string }[] = [];
 for (const [licence, entries] of Object.entries(byLicence)) {
   for (const entry of entries) {
     if (entry.name.startsWith('@airlink/')) continue; // our own workspace packages
     entry.versions.forEach((version, i) => {
       const dir = installed.get(`${entry.name}@${version}`) ?? entry.paths[i] ?? entry.paths[0];
+      // Platform-specific binaries (a package declaring `os` or `cpu`, such as
+      // @sentry/cli-darwin) are tools for the machine running the build, differ
+      // between macOS and Linux, and never ship inside the app.
+      if (isPlatformBinary(dir)) return;
       rows.push({ name: entry.name, version, license: entry.license || licence, url: repositoryUrl(dir, entry.homepage) });
     });
   }
