@@ -202,7 +202,7 @@ export const privacyEn: LegalDocument = {
         'When you report someone or block them, AirLink sends our moderation service: a report reference; the category; anything you write; the content you are reporting (for example the text of the message); the AirLink ID and display name of the person reported; your AirLink ID and public key, with a signature proving the report came from your device; the app version and platform; and the time.',
         'We use this only to keep AirLink safe: to review the report, to suspend or ban people who break the Terms of Use, to handle appeals, and, where the law requires or someone is in danger, to inform the authorities. The legal basis is our legitimate interest in, and our obligation to, provide a safe service.',
         'Report content (your description and the reported text) is deleted 180 days after the report is closed. The record of a decision (the AirLink ID concerned, the decision and its date) is kept while a suspension or ban is in force and for one year afterwards, so that repeated abuse can be recognised.',
-        'If your device is offline, the report is stored on your device and sent when it is next online. We do not store the IP address a report comes from.',
+        'If your device is offline, the report is stored on your device and sent when it is next online. We do not store the IP address a report comes from. For reports sent from the website form, a salted one-way hash of it is kept for 24 hours to limit abuse, then deleted.',
         'Reports from the website form may include an email address you choose to give us, used only to reply to you.',
       ],
     },
