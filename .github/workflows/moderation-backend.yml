@@ -28,6 +28,10 @@ jobs:
     name: Edge Functions (lint, type-check, unit tests)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # The functions use Deno's own imports. Without this, Deno reads the
+      # workspace's package.json and wants a node_modules this job never installs.
+      DENO_NO_PACKAGE_JSON: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
