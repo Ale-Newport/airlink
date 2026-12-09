@@ -29,6 +29,11 @@ marketing version.
   (Delete All Data on This Phone), Support.
 - **Official website** with support, privacy, terms, safety, FAQ and game pages;
   the live demo moves to `/airlink/demo/`.
+- **iPad, natively**: full screen in every orientation, with a readable column
+  for text, wider grids for games, and narrow sheets and dialogs.
+- **Answer notifications** from the lock screen or Apple Watch: Reply to a
+  message (keyboard, dictation or quick replies), Accept or Decline a game
+  invitation. No Watch app and no push service.
 
 ### Changed
 
@@ -37,6 +42,12 @@ marketing version.
   internet: safety reports, and the suspension list, are. AirLink still has no
   analytics, crash reporting, ads or tracking.
 - Build number 11.
+- Dynamic Type: avatar initials stay inside their circle, the unread badge
+  grows with its number, and text on game boards grows up to 1.35×.
+- The launch screen is a plain background instead of the template's
+  "Powered by React Native". Settings is titled "Settings".
+- No analytics or crash reporting (PostHog and Sentry removed).
+- Moderation decisions and closed reports are deleted a year after they end.
 
 
 ### Fixed

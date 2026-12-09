@@ -23,4 +23,7 @@ Things a simulator cannot prove: radios, the Keychain across reinstalls, interru
 | 17 | VoiceOver | Onboarding, Report, Blocked Users, a turn-based game | Every control has a label; focus order is logical |
 | 18 | Dark/Light | Settings → Appearance each option | Applies immediately and after restart |
 | 19 | Delete All Data | Settings → Your Data → Delete | Returns to Welcome; AirLink ID differs after onboarding; friends gone |
-| 20 | iPad (if available) | Install on an iPad | Runs in iPhone compatibility mode; no crash at launch, onboarding, Play |
+| 20 | iPad | Install on an iPad; use it in portrait and landscape; connect to an iPhone, chat, play a game | Runs full screen; text sits in a centred column, never edge to edge; sheets and dialogs stay narrow; Bluetooth discovery and pairing work |
+| 21 | Apple Watch | With A's Watch paired and A locked, B sends a message; answer with Reply (dictation or a quick reply). B invites A to a game; answer with Decline | The notification shows on the Watch with Reply; the reply appears in A's conversation and reaches B (or waits and is sent when the link is back); Decline reaches B as a no |
+| 22 | Lock-screen answers | Same as 21 from A's lock screen; then Accept an invitation | Reply and Decline work without opening the app; Accept opens the game |
+| 23 | Mac with Apple silicon (only if the Mac availability stays on in App Store Connect) | Install from TestFlight on a Mac; onboarding, connect to an iPhone, chat | Window resizes cleanly; Bluetooth works. If it does not, turn Mac availability off before release |

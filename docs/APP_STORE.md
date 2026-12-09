@@ -32,7 +32,7 @@ These were blockers or near-blockers in the repo. They are fixed and verified.
 | `NSMicrophoneUsageDescription` rewritten | It was first removed, because it described voice messages that did not exist. They exist now, so it is back, describing exactly that: recording a voice message for the friend you are talking to. |
 | `NSPhotoLibraryAddUsageDescription` removed | Save-to-photos is gated on `Platform.OS === 'android'`, so on iOS the permission was unreachable. |
 | `_airlink._udp` removed from `NSBonjourServices` | Nothing advertises or browses it. |
-| `TARGETED_DEVICE_FAMILY` → iPhone only | It shipped as universal with **no iPad layout** and iPad landscape enabled. That forced a second set of screenshots and handed App Review an iPad on which to find a layout bug. |
+| `TARGETED_DEVICE_FAMILY` → iPhone only, then back to iPhone + iPad in build 11 | It first shipped as universal with **no iPad layout**, which handed App Review an iPad on which to find a layout bug. Build 11 has a real iPad layout (a readable column, wider game grids, narrow sheets, every orientation), so it is universal again — and needs iPad screenshots. |
 | `MARKETING_VERSION` → `1.0.0` | `0.1.0` reads as pre-release to a reviewer. |
 | Bundle id → `com.alejandronewport.airlink` | `com.airlink.app` is owned by another account and Apple refuses to register it. This is the identifier your account already holds. **It is immutable once an app record exists against it** — change it now if you want something else. |
 | `CODE_SIGN_IDENTITY` "iPhone Developer" → automatic signing | A pinned *development* identity is the wrong certificate for a store build. |
@@ -143,7 +143,9 @@ App Store Connect → Apps → **+**.
 
 ### 6. Screenshots
 
-Now iPhone-only, so you need **one** set instead of two.
+Build 11 runs natively on iPad, so you need **two** sets: iPhone (6.9") and
+iPad (13"). Take the iPad set on the largest iPad simulator the form names, in
+the same way, with a second simulator as the peer.
 
 Do not pre-render a hundred images. Open the version page → Previews and
 Screenshots and **read the dimensions the form asks for** — Apple changes them
