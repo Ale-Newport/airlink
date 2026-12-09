@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, PlayerBar, inkFor, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, Hint, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { REVERSI_SIZE, reversiLegalMoves, type ReversiState } from '../gameTypes.js';
@@ -80,7 +80,8 @@ export function ReversiBoard({
 
   // Sized from BOTH numbers, so the board cannot run off the bottom of a short
   // box and force the scene to scroll.
-  const box = Math.min(width, height - CHROME_HEIGHT, MAX_BOARD);
+  const cap = useBoardCap(MAX_BOARD, height, CHROME_HEIGHT);
+  const box = Math.min(width, height - CHROME_HEIGHT, cap);
   const gap = theme.spacing.xs;
   // The square is floored to whole points and the surface sized back up from
   // it, rather than the other way round. Eight fractional widths and seven gaps

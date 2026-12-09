@@ -7,7 +7,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Label, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, PlayerBar, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, Hint, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import type { SlidingPuzzleState } from '../gameTypes.js';
@@ -124,7 +124,8 @@ export function SlidingPuzzleBoard({
   const chrome = PLAYER_BAR_HEIGHT + theme.spacing.lg + miniRow + theme.spacing.lg + HINT_HEIGHT;
   // Sized from BOTH numbers, so a short screen gets a small board instead of a
   // board that runs off the bottom and makes the scene scroll.
-  const box = Math.min(width, height - chrome, MAX_BOARD);
+  const cap = useBoardCap(MAX_BOARD, height, chrome);
+  const box = Math.min(width, height - chrome, cap);
 
   // The squares are floored and the surface sized back up from them, rather
   // than the surface being floored and divided: it is the square that has to

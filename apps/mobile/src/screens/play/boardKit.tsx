@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import type { PlayerId } from '@airlink/games';
 import { Avatar, Label, SHEET_WIDTH, StatusDot, haptic, useTheme } from '../../ui/index.js';
 import { playText } from './strings.js';
@@ -21,6 +21,27 @@ import { playText } from './strings.js';
 
 /** The smallest touch target Apple will defend, and so the smallest we ship. */
 export const MIN_TARGET = 44;
+
+/** A window whose shorter side is at least this is a tablet, not a phone. */
+const TABLET_SIDE = 600;
+/** How much larger than its phone size a board may grow on a tablet. */
+const TABLET_GROWTH = 1.6;
+
+/**
+ * The largest a board may be drawn: `phoneMax` on a phone, more on a tablet.
+ *
+ * Every board was sized for a phone, and on a 13-inch iPad that size is a
+ * stamp in the middle of the glass. On a tablet the cap grows, but only as
+ * far as the height left after `chrome` (the player bar, gaps and hint)
+ * allows, so a landscape iPad mini gets a little more and never a board that
+ * runs off the bottom. It never drops below `phoneMax`, and on a phone it is
+ * exactly `phoneMax`, so phones draw the same boards as before.
+ */
+export function useBoardCap(phoneMax: number, height: number, chrome: number): number {
+  const window = useWindowDimensions();
+  if (Math.min(window.width, window.height) < TABLET_SIDE) return phoneMax;
+  return Math.max(phoneMax, Math.min(Math.round(phoneMax * TABLET_GROWTH), height - chrome));
+}
 
 export interface Ink {
   /** The device's own player. */

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { haptic, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Hint, MIN_TARGET, PlayerBar, inkFor, useInk } from '../boardKit.js';
+import { BoardSurface, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { CONNECT_FOUR_COLS, CONNECT_FOUR_ROWS, landingRow, type ConnectFourState } from '../gameTypes.js';
@@ -22,6 +22,12 @@ import { CONNECT_FOUR_COLS, CONNECT_FOUR_ROWS, landingRow, type ConnectFourState
 
 const MAX_BOARD = 360;
 
+/**
+ * Height the player bar, the gap under it and the hint take, which a tablet
+ * board leaves free when it grows (see `useBoardCap`).
+ */
+const BOARD_CHROME = 150;
+
 export function ConnectFourBoard({
   state,
   dispatch,
@@ -31,11 +37,13 @@ export function ConnectFourBoard({
   turn,
   live,
   width,
+  height,
 }: GameRendererProps<ConnectFourState>): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
 
-  const board = Math.min(width, MAX_BOARD);
+  const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
+  const board = Math.min(width, cap);
   const gap = theme.spacing.xs;
   // Floored for the reason given in TicTacToeBoard: an exact fit is not a fit.
   const cell = Math.floor(

@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import type { PlayerId } from '@airlink/games';
 import { Button, haptic, useTheme } from '../../../ui/index.js';
-import { BoardSurface, PlayerBar, inkFor, useInk } from '../boardKit.js';
+import { BoardSurface, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { GOMOKU_SIZE, type GomokuState } from '../gameTypes.js';
@@ -114,7 +114,8 @@ export function GomokuBoard({
    * from - a fractional cell leaves the fifteenth column a pixel narrow and the
    * whole thing looks bent.
    */
-  const cell = Math.max(1, Math.floor(Math.min(width, height - BOARD_CHROME, MAX_BOARD) / GOMOKU_SIZE));
+  const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
+  const cell = Math.max(1, Math.floor(Math.min(width, height - BOARD_CHROME, cap) / GOMOKU_SIZE));
   const board = cell * GOMOKU_SIZE;
   const half = cell / 2;
   const span = cell * (GOMOKU_SIZE - 1);

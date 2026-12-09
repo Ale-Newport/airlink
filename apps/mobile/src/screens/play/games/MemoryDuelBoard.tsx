@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Label, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, MIN_TARGET, PlayerBar, inkFor, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { MEMORY_PAIRS, type MemoryDuelState } from '../gameTypes.js';
@@ -74,7 +74,8 @@ export function MemoryDuelBoard({
   // rule; below this size the cards stop shrinking and the board keeps its
   // dignity instead.
   const smallest = MIN_TARGET * GRID + theme.spacing.sm * 2 + gap * (GRID - 1);
-  const board = Math.max(smallest, Math.min(width, height - CHROME, MAX_BOARD));
+  const cap = useBoardCap(MAX_BOARD, height, CHROME);
+  const board = Math.max(smallest, Math.min(width, height - CHROME, cap));
   const card = (board - theme.spacing.sm * 2 - gap * (GRID - 1)) / GRID;
 
   // The cards showing at the start of THIS flip. Two face up is a settled

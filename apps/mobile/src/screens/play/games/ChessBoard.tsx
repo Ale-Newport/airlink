@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Label, haptic, useTheme } from '../../../ui/index.js';
-import { BoardSurface, ChipRow, Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
+import { BoardSurface, ChipRow, Hint, MIN_TARGET, PlayerBar, useBoardCap } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import {
@@ -38,6 +38,12 @@ import {
  */
 
 const MAX_BOARD = 380;
+
+/**
+ * Height the player bar, the gap under it and the hint take, which a tablet
+ * board leaves free when it grows (see `useBoardCap`).
+ */
+const BOARD_CHROME = 170;
 const FILES = 8;
 
 /**
@@ -73,6 +79,7 @@ export function ChessBoard({
   lastAction,
   live,
   width,
+  height,
 }: GameRendererProps<ChessState>): React.JSX.Element {
   const theme = useTheme();
 
@@ -89,7 +96,8 @@ export function ChessBoard({
     setPromotion(null);
   }, [state.board, state.turn]);
 
-  const board = Math.min(width, MAX_BOARD);
+  const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
+  const board = Math.min(width, cap);
   const square = board / FILES;
 
   const moves = useMemo<ChessMove[]>(

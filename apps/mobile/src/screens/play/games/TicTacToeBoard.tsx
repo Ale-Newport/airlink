@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, PlayerBar, inkFor, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, Hint, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import type { TicTacToeState } from '../gameTypes.js';
@@ -21,6 +21,12 @@ import type { TicTacToeState } from '../gameTypes.js';
  */
 
 const MAX_BOARD = 340;
+
+/**
+ * Height the player bar, the gap under it and the hint take, which a tablet
+ * board leaves free when it grows (see `useBoardCap`).
+ */
+const BOARD_CHROME = 150;
 const GAP_UNITS = 2;
 
 export function TicTacToeBoard({
@@ -32,11 +38,13 @@ export function TicTacToeBoard({
   turn,
   live,
   width,
+  height,
 }: GameRendererProps<TicTacToeState>): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
 
-  const board = Math.min(width, MAX_BOARD);
+  const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
+  const board = Math.min(width, cap);
   const gap = theme.spacing.sm;
   /*
    * Floored, because a row that fits EXACTLY does not reliably fit.

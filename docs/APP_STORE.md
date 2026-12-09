@@ -144,8 +144,10 @@ App Store Connect → Apps → **+**.
 ### 6. Screenshots
 
 Build 11 runs natively on iPad, so you need **two** sets: iPhone (6.9") and
-iPad (13"). Take the iPad set on the largest iPad simulator the form names, in
-the same way, with a second simulator as the peer.
+iPad (13"). Both are in `docs/app-store-screenshots/`: the iPhone set at the
+top level and the iPad set in `13-inch-ipad/` (2064 × 2752, taken on an iPad
+Pro 13" simulator with an iPhone simulator as the peer). If you retake them, do
+it the same way.
 
 Do not pre-render a hundred images. Open the version page → Previews and
 Screenshots and **read the dimensions the form asks for** — Apple changes them

@@ -80,6 +80,9 @@ marketing version.
   the result card and the "Waiting for…" view are dialog-width and centred, the
   "Choose a game" sheet sizes its tiles to the sheet instead of the window, and
   the onboarding progress bar keeps a solid background over scrolled content.
+- **Bigger boards on iPad:** Tic-Tac-Toe, Four in a Row, Chess, Dots and Boxes,
+  Memory Duel, Gomoku, Reversi and the sliding puzzle grow up to 1.6× their
+  phone size on a tablet, as far as the height allows; phones are unchanged.
 - Docs use the shipped game names (#1); Code Breaker's styles and five other
   lint warnings cleaned up (#2, #3); `gradlew.bat` no longer shows as modified
   in fresh clones.

@@ -2,7 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import { Pressable, View, type GestureResponderEvent } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { haptic, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Hint, MIN_TARGET, PlayerBar, inkFor, useInk } from '../boardKit.js';
+import { BoardSurface, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { DAB_BOXES, DAB_DOTS, DabOrientation, type DotsAndBoxesState } from '../gameTypes.js';
@@ -109,7 +109,8 @@ export function DotsAndBoxesBoard({
   // Sized from BOTH numbers, so a short box shrinks the grid instead of pushing
   // it off the bottom of a scene that has nowhere to scroll to. The floor only
   // keeps the arithmetic positive on a box too small to play in at all.
-  const board = Math.max(MIN_TARGET * 2, Math.min(width, height - CHROME_HEIGHT, MAX_BOARD));
+  const cap = useBoardCap(MAX_BOARD, height, CHROME_HEIGHT);
+  const board = Math.max(MIN_TARGET * 2, Math.min(width, height - CHROME_HEIGHT, cap));
   const pitch = (board - RIM * 2) / DAB_BOXES;
 
   const targets = useMemo(() => buildTargets(pitch), [pitch]);
