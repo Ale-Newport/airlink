@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/demo.gif" alt="AirLink running on an iPhone in airplane mode: it finds a nearby phone, confirms a six-digit pairing code, chats, sends a photo and plays tic-tac-toe" width="300">
+<img src="docs/media/demo.gif" alt="AirLink on two simulators talking over the local network: Lola appears as a new device, both screens show the pairing code 553 611, Maria and Lola exchange messages, then play Four in a Row" width="300">
 
 # AirLink
 

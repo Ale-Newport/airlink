@@ -458,6 +458,23 @@ html {
   top: 28%;
   height: 16%;
 }
+/* Sized in container units so the island scales with any frame width. The
+   ratios are an iPhone 17 Pro's: 31% of the screen wide, 2.7% from its top. */
+.phone {
+  container-type: inline-size;
+}
+.phone .island {
+  position: absolute;
+  z-index: 2;
+  top: calc(3.65cqw + 2.7cqw);
+  left: 50%;
+  translate: -50% 0;
+  width: 31cqw;
+  height: 9.2cqw;
+  border-radius: 999px;
+  background: #000;
+  pointer-events: none;
+}
 .phone img,
 .phone video {
   width: 100%;
@@ -521,9 +538,18 @@ html {
   outline-color: #fff;
   box-shadow: 0 0 0 6px #0a5fe0;
 }
+/* Under the phone rather than on it: on a phone-sized screen a button on the
+   glass covers the very thing the recording shows (the send button, the last
+   message). */
 .phone .clip-toggle {
-  right: calc(var(--w) * 0.08);
-  bottom: calc(var(--w) * 0.09);
+  right: 50%;
+  translate: 50% 0;
+  bottom: -56px;
+  width: 40px;
+  height: 40px;
+}
+.phone .clip-toggle:hover {
+  transform: none;
 }
 
 /* -------------------------------------------------------------------- hero */
@@ -534,7 +560,7 @@ html {
   background:
     radial-gradient(120% 90% at 20% 0%, rgb(255 255 255 / 0.12), transparent 55%),
     linear-gradient(158deg, var(--brand-a) 0%, var(--brand-b) 46%, var(--brand-c) 100%);
-  padding: calc(64px + var(--space-7)) var(--gutter) 0;
+  padding: calc(64px + var(--space-7)) var(--gutter) var(--space-8);
 }
 .hero-stage {
   max-width: 1400px;
@@ -543,7 +569,8 @@ html {
   grid-template-columns: minmax(200px, 290px) minmax(0, 1fr) minmax(200px, 290px);
   gap: clamp(72px, 9vw, 150px);
   align-items: end;
-  min-height: min(calc(100svh - 64px - var(--space-7)), 880px);
+  /* The whole band, phones included, fits the first screen. */
+  min-height: min(calc(100svh - 64px - var(--space-7) - var(--space-8)), 820px);
 }
 .hero-copy {
   align-self: center;
@@ -579,16 +606,14 @@ html {
 }
 .hero-node {
   position: relative;
-  align-self: end;
+  align-self: center;
 }
 .hero-node .device {
+  /* Whole phones, never cut off by the edge of the band: a frame that runs off
+     the bottom loses its corners and reads as a folded page. */
   --w: 100%;
   width: 100%;
-  margin-bottom: -18%;
   z-index: 1;
-}
-.hero-node-a .device {
-  border-bottom-left-radius: 0;
 }
 .hero-arcs {
   position: absolute;
@@ -706,9 +731,6 @@ html {
   .hero-node-b {
     grid-area: b;
   }
-  .hero-node .device {
-    margin-bottom: -30%;
-  }
   .hero-arcs {
     width: clamp(36px, 9vw, 80px);
     margin-left: clamp(2px, 1.5vw, 14px);
@@ -717,9 +739,6 @@ html {
 @media (max-width: 520px) {
   .hero-stage {
     column-gap: 52px;
-  }
-  .hero-node .device {
-    margin-bottom: -46%;
   }
   .hero-actions {
     flex-direction: column;

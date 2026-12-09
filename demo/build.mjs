@@ -28,9 +28,11 @@ await build({
 
 cpSync(join(here, 'index.html'), join(out, 'index.html'));
 cpSync(join(here, 'style.css'), join(out, 'style.css'));
-for (const f of ['demo.mp4', 'demo-poster.jpg', 'social-preview.png']) {
-  cpSync(join(root, 'docs', 'media', f), join(out, 'media', f));
+// The same simulator recording the website's hero plays.
+for (const f of ['hero.mp4', 'hero-poster.png']) {
+  cpSync(join(root, 'site', 'assets', 'media', 'clips', f), join(out, 'media', f));
 }
+cpSync(join(root, 'docs', 'media', 'social-preview.png'), join(out, 'media', 'social-preview.png'));
 // Pre-sized icon and screenshots live in demo/public, so the build needs no image tools.
 cpSync(join(here, 'public'), out, { recursive: true });
 console.log('demo built in', out);

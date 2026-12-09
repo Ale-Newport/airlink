@@ -1,13 +1,12 @@
 {
-  "docs/app-store-screenshots/1-no-signal-no-problem.png": "2a064157fff5d2945093df6e227a63564898e1ff1919c98b5ab60ed510ab8b87",
-  "docs/app-store-screenshots/2-private-by-construction.png": "d264e1ce9dc9c923bf168925a8f3d0ccfa5a4a61b4009d0ac7fe358946540484",
-  "docs/app-store-screenshots/3-chat-with-photos.png": "9b3c334b7163dc3862bbb71791c4788f3e023d02f0d043c006cb9d87137f560d",
-  "docs/app-store-screenshots/4-games-to-play-together.png": "59caf1c4a817add8ca4a4ca8f5f967057c120c7b2ba3eb159b202513e40f34af",
-  "docs/app-store-screenshots/5-play-face-to-face.png": "50f1655a7c6d2ee4fcf7be7827ebe83709795901096709a098d2e170b3af24a9",
-  "docs/media/demo-poster.jpg": "723dbbba87b1ebcde86f112bdd0b374ac1bad09677043f2f837b1c19016acce7",
-  "site/assets/media/clips/airplane-poster.png": "b6208c6d04dd93e4e2d3dd2cdff751278d55508f2505707d466ed60a345364ec",
-  "site/assets/media/clips/pair-poster.png": "5f7270d848f02b8c97e5110c5b230ffc3782b27294007a393ae88f3ab410b9fe",
-  "site/assets/media/clips/game-poster.png": "7ffe8df293312404d837bbcf0443b775ea1b2c3158db0db56be815f10987722a",
-  "site/assets/media/clips/ipad-poster.png": "7b27e18e181c86b955fe7f6c3a889dd16362187afa97800d63b8732d87c045d4",
+  "site/assets/media/screens/welcome.png": "4336fc1cf28a738bc9cd6aa57a557bb2e3bf335f1421d7e03378f40b67c49096",
+  "site/assets/media/screens/pairing.png": "4ef5bda32b68e18ce6d0a2f4135cc8d2490c6260a163fef809e1b89fbdcac485",
+  "site/assets/media/screens/chat.png": "5c9b28de50affdb1c8c63f0507c23dd6bee30c5bce954208f8454c195d62cb9e",
+  "site/assets/media/screens/play.png": "a25c23727bd7263d851549651f19102c44db2a8c90171153a25d4af2027a3491",
+  "site/assets/media/screens/fourInARow.png": "ecdaba433b2fae3b6aecb7c82421efb87eb038a34472d01dd76cd5aa86affa91",
+  "site/assets/media/clips/hero-poster.png": "dcecc7c70736f00398897e10df7fa865e3674c67454b63d52b8c9a5e3844f81f",
+  "site/assets/media/clips/pair-poster.png": "6973b82baf6e314f645cd9ada2fdcab15154e17de5c4a54aa54c5c219201ee0c",
+  "site/assets/media/clips/game-poster.png": "bbd36005b86dda07a7f53e484cbc6cb0c9f1321e17bdbbc5857b6bac9b94599a",
+  "site/assets/media/clips/ipad-poster.png": "2c23d1c765dfc41b9b559636316b1a35c96d258546291da98923aec10c692091",
   "assets/icon-source.svg": "8dbfd59bcadf992dd8747ba74bd5f6809c17bce5d5be3f4f338d76f29a6b8cb7"
 }

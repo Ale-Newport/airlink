@@ -94,8 +94,10 @@ Nothing on the site is typed twice. `site/src/content.ts` reads:
   `scripts/licenses.ts` from `pnpm licenses list --prod` for `@airlink/mobile`.
 - **Changelog:** `CHANGELOG.md`.
 - **Media:** `site/src/media.ts` names every screenshot and recording and the
-  slot it fills. Screenshots come from `docs/app-store-screenshots/`, the hero
-  recording from `docs/media/demo.mp4`. `pnpm site:media` turns them into
+  slot it fills. Screenshots live in `site/assets/media/screens/` and
+  recordings in `site/assets/media/clips/`, all taken on two iOS simulators
+  (an iPhone and an iPad) running the Release build against each other; no
+  footage from a personal phone. `pnpm site:media` turns them into
   AVIF/WebP/PNG and records their hashes in `sources.json`; the build fails if a
   source changed and the generated files were not refreshed.
 

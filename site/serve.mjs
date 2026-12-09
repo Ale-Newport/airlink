@@ -65,8 +65,15 @@ export function startServer({ root, base = '/airlink', port = 4321, host = '127.
     const type = TYPES[extname(file)] ?? 'application/octet-stream';
     const range = req?.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
     if (range && status === 200) {
-      const start = range[1] ? Number(range[1]) : 0;
-      const end = range[2] ? Number(range[2]) : size - 1;
+      // `bytes=-500` is the last 500 bytes; anything past the end (a browser
+      // still holding the length of a file that has since been re-encoded
+      // smaller) is a 416, not a crash.
+      const start = range[1] ? Number(range[1]) : range[2] ? Math.max(0, size - Number(range[2])) : 0;
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) {
+        res.writeHead(416, { 'content-range': `bytes */${size}` });
+        return res.end();
+      }
       res.writeHead(206, {
         'content-type': type,
         'content-range': `bytes ${start}-${end}/${size}`,

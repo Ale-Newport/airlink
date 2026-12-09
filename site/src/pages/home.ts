@@ -18,7 +18,7 @@ export function arcs(className: string): string {
 function hero(): string {
   return `<section class="hero" aria-labelledby="hero-title">
 <div class="hero-stage">
-<div class="hero-node hero-node-a">${slotMarkup(SLOTS.heroPhone, { eager: true, label: 'recording of AirLink in airplane mode' })}${arcs('hero-arcs')}</div>
+<div class="hero-node hero-node-a">${slotMarkup(SLOTS.heroPhone, { eager: true, label: 'recording of a chat in AirLink' })}${arcs('hero-arcs')}</div>
 <div class="hero-copy">
 <h1 id="hero-title"><span>Two phones.</span> <span>No signal.</span> <span>Still together.</span></h1>
 <p class="hero-lede">AirLink lets two iPhones find each other and chat, send photos and voice notes, play 28 two-player games, share files and watch a video in sync. It runs over Bluetooth and Apple’s peer-to-peer Wi-Fi, with no internet, no account and no server.</p>
@@ -60,10 +60,10 @@ function offline(): string {
   return `<section class="band band-night" id="how" aria-labelledby="offline-title">
 <div class="wrap">
 <div class="split split-media-first">
-<div class="split-media">${slotMarkup(SLOTS.offline, { label: 'recording of airplane mode being switched on' })}</div>
+<div class="split-media">${slotMarkup(SLOTS.offline)}</div>
 <div class="split-copy">
 <h2 id="offline-title">Airplane mode on. Still connected.</h2>
-<p class="section-lede">In the recording, airplane mode goes on and the friend nearby stays connected. iOS lets you switch Bluetooth back on in airplane mode, and that is all AirLink needs.</p>
+<p class="section-lede">Switch airplane mode on and the friend next to you stays connected. iOS lets you turn Bluetooth back on in airplane mode, and that is all AirLink needs.</p>
 <ul class="places">
 <li>${icon('plane')}<div><h3>On a plane</h3><p>Chat and play with the person in the next seat, with the cabin Wi-Fi switched off.</p></div></li>
 <li>${icon('tunnel')}<div><h3>Underground</h3><p>Metro tunnels, basements and car parks, where there are no bars at all.</p></div></li>
@@ -97,7 +97,7 @@ function pairing(): string {
 <div class="split-copy">
 <h2 id="pair-title">Six digits, the first time you meet.</h2>
 <p class="section-lede">When two phones meet for the first time, both show the same six-digit code. If the codes match, nobody is listening in between. You can scan the other phone’s QR code instead.</p>
-<p class="code-moment" aria-label="Example code from the recording: 080 705"><span>080</span><span>705</span></p>
+<p class="code-moment" aria-label="Example code from the recording: 553 611"><span>553</span><span>611</span></p>
 <dl class="spec">
 <div><dt>Identity</dt><dd>Ed25519 key, made on your phone</dd></div>
 <div><dt>Key exchange</dt><dd>X25519</dd></div>
@@ -151,7 +151,7 @@ function gamesWall(): string {
 <a class="button" href="${u('games/')}">Browse all 28 games</a>
 </div>
 <div class="games-layout">
-<div class="games-clip">${slotMarkup(SLOTS.games, { label: 'recording of a game of tic-tac-toe' })}</div>
+<div class="games-clip">${slotMarkup(SLOTS.games, { label: 'recording of a game of Four in a Row' })}</div>
 <div class="game-wall">
 ${groups
   .map(
@@ -203,13 +203,13 @@ function safety(): string {
 function devices(): string {
   return `<section class="band band-plain" aria-labelledby="devices-title">
 <div class="wrap">
-<h2 id="devices-title">Made for iPhone.</h2>
+<h2 id="devices-title">Made for iPhone. At home on iPad.</h2>
 <div class="devices">
 <div class="devices-media">${slotMarkup(SLOTS.ipad, { label: 'recording of AirLink on an iPad' })}</div>
 <ul class="device-list">
 <li>${icon('phone')}<div><h3>iPhone</h3><p>iOS 18 or later. This is what AirLink is designed for.</p></div></li>
-<li>${icon('tablet')}<div><h3>iPad</h3><p>Runs the iPhone app in compatibility mode, in a phone-sized window, as in the recording.</p></div></li>
-<li>${icon('laptop')}<div><h3>Mac with Apple silicon</h3><p>Runs the iPhone app in compatibility mode too.</p></div></li>
+<li>${icon('tablet')}<div><h3>iPad</h3><p>iPadOS 18 or later. Full screen in either orientation, with conversations, settings and games laid out for the larger display.</p></div></li>
+<li>${icon('text')}<div><h3>Your text size and appearance</h3><p>Follows the text size you set on your device, and light or dark mode.</p></div></li>
 </ul>
 </div>
 </div>

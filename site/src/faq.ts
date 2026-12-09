@@ -39,7 +39,7 @@ export const FAQ_GROUPS: readonly { readonly title: string; readonly id: string;
         q: 'Which devices can run it?',
         teaser: true,
         a: [
-          'An iPhone with iOS 18 or later. The same iPhone app also runs on iPad, and on a Mac with Apple silicon, in iPhone compatibility mode: in a phone-sized window rather than a layout made for those screens.',
+          'An iPhone with iOS 18 or later, or an iPad with iPadOS 18 or later. On iPad it runs full screen in either orientation, with its screens laid out for the larger display.',
           'AirLink is not available for Android.',
         ],
       },

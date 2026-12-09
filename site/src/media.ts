@@ -9,8 +9,11 @@
  *
  * Which picture appears where is decided by SLOTS below, not by the pages.
  *
- * Everything here is real: App Store screenshots of the shipping app, and
- * screen recordings made on an iPhone and an iPad (raw files kept out of git).
+ * Everything here is real and made on the iOS Simulator: two simulated devices
+ * (an iPhone 17 Pro and an iPad Air 11") running the Release build and
+ * talking to each other over the local network, captured with `xcrun simctl
+ * io`. The simulator has no Bluetooth radio, which is why the Home tab says so.
+ * Raw recordings are kept out of git.
  */
 
 export interface ScreenImage {
@@ -35,24 +38,24 @@ export interface Clip {
 
 export const SCREENS = {
   welcome: {
-    source: 'docs/app-store-screenshots/1-no-signal-no-problem.png',
+    source: 'site/assets/media/screens/welcome.png',
     alt: 'AirLink’s welcome screen: “Stay connected wherever you go. No signal. No Wi-Fi. No problem.” with a Get started button.',
   },
   pairing: {
-    source: 'docs/app-store-screenshots/2-private-by-construction.png',
-    alt: 'First meeting with Maria: the screen shows the six-digit code 124 920 and asks “Do these numbers match?”, with the buttons They match and They don’t match.',
+    source: 'site/assets/media/screens/pairing.png',
+    alt: 'First meeting with Lola: the screen shows the six-digit code 553 611 and asks “Do these numbers match?”, with the buttons They match and They don’t match.',
   },
   chat: {
-    source: 'docs/app-store-screenshots/3-chat-with-photos.png',
-    alt: 'A chat with Maria, connected locally: she writes “No signal up here at all. Look at this view!” with a photo of a waterfall, and the reply reads “Wow! It reached me with zero bars.”',
+    source: 'site/assets/media/screens/chat.png',
+    alt: 'A chat with Lola, connected locally: “Hey Lola”, her reply “Hi Maria, want to play?” and the answer “Sure thing”, each marked Read.',
   },
   play: {
-    source: 'docs/app-store-screenshots/4-games-to-play-together.png',
-    alt: 'The Play tab: a Surprise us button, length filters, and game tiles such as Tic-Tac-Toe, Reaction, Darts and Rock Paper Scissors grouped into Quick and Strategy.',
+    source: 'site/assets/media/screens/play.png',
+    alt: 'The Play tab: a Surprise us button, length filters, and game tiles such as Tic-Tac-Toe, Reaction, Darts and Rock Paper Scissors in the Quick group.',
   },
   fourInARow: {
-    source: 'docs/app-store-screenshots/5-play-face-to-face.png',
-    alt: 'A game of Four in a Row against Maria, with blue and black discs on the board and the prompt “Tap a column to drop a disc.”',
+    source: 'site/assets/media/screens/fourInARow.png',
+    alt: 'A game of Four in a Row against Lola: three blue discs in the bottom row, black discs beside and above them, and the prompt “Tap a column to drop a disc.”',
   },
 } as const satisfies Record<string, ScreenImage>;
 
@@ -60,54 +63,44 @@ export type ScreenId = keyof typeof SCREENS;
 
 export const CLIPS = {
   hero: {
-    mp4: 'docs/media/demo.mp4',
+    mp4: 'site/assets/media/clips/hero.mp4',
     webm: 'site/assets/media/clips/hero.webm',
-    poster: 'docs/media/demo-poster.jpg',
+    poster: 'site/assets/media/clips/hero-poster.png',
     width: 590,
     height: 1282,
     device: 'iphone',
     description:
-      'Screen recording of AirLink on an iPhone in airplane mode, in dark mode. It finds a nearby phone, confirms a six-digit code, chats, sends a photo taken with the camera and plays a game of tic-tac-toe.',
-  },
-  airplane: {
-    mp4: 'site/assets/media/clips/airplane.mp4',
-    webm: 'site/assets/media/clips/airplane.webm',
-    poster: 'site/assets/media/clips/airplane-poster.png',
-    width: 400,
-    height: 872,
-    device: 'iphone',
-    description:
-      'Screen recording: Control Center opens and airplane mode is switched on. Back in AirLink, the airplane icon shows in the status bar and Max is still listed as Connected.',
+      'Screen recording of a chat with Lola, connected locally. A typing indicator appears, her message “Hi Maria, want to play?” arrives, and the reply “Sure thing” is typed and sent and marked Read.',
   },
   pair: {
     mp4: 'site/assets/media/clips/pair.mp4',
     webm: 'site/assets/media/clips/pair.webm',
     poster: 'site/assets/media/clips/pair-poster.png',
     width: 400,
-    height: 872,
+    height: 870,
     device: 'iphone',
     description:
-      'Screen recording: the Home tab lists nearby devices; tapping Connect next to Max shows the code 080 705 and “Do these numbers match?”. After They match is tapped, the screen waits for the friend to confirm too.',
+      'Screen recording: the Home tab lists Lola as a new device; tapping Connect shows “This is the first time these two phones have met”, then the six-digit code 553 611 and “Do these numbers match?”, with They match and They don’t match.',
   },
   game: {
     mp4: 'site/assets/media/clips/game.mp4',
     webm: 'site/assets/media/clips/game.webm',
     poster: 'site/assets/media/clips/game-poster.png',
     width: 400,
-    height: 872,
+    height: 870,
     device: 'iphone',
     description:
-      'Screen recording: from the Play tab an invitation goes to Max, the game opens and both players take turns at tic-tac-toe until the screen says You won, with Rematch and Leave game.',
+      'Screen recording: from the Play tab Four in a Row is chosen, the invitation reaches Lola and is accepted, and both players drop discs in turn until four blue discs line up along the bottom and the screen says You won, with Rematch and Leave game.',
   },
   ipad: {
     mp4: 'site/assets/media/clips/ipad.mp4',
     webm: 'site/assets/media/clips/ipad.webm',
     poster: 'site/assets/media/clips/ipad-poster.png',
     width: 960,
-    height: 672,
+    height: 668,
     device: 'ipad',
     description:
-      'Screen recording on an iPad held landscape: the iPhone app runs in a phone-sized window in the middle of the screen. An invitation from Lola to play Tic-Tac-Toe arrives, the game is played, and it ends with You lost.',
+      'Screen recording on an iPad held landscape, with AirLink full screen. Lola connects to Maria from the Home tab, picks Tic-Tac-Toe from the game list, Maria accepts on her iPhone, and the game ends with three noughts down the middle and You won.',
   },
 } as const satisfies Record<string, Clip>;
 
@@ -116,8 +109,8 @@ export type ClipId = keyof typeof CLIPS;
 /** Which media fills which place on the site. Change a slot, not a page. */
 export const SLOTS = {
   heroPhone: { clip: 'hero' },
-  heroCompanion: { screen: 'chat' },
-  offline: { clip: 'airplane' },
+  heroCompanion: { screen: 'fourInARow' },
+  offline: { screen: 'welcome' },
   pairing: { clip: 'pair' },
   chat: { screen: 'chat' },
   games: { clip: 'game' },

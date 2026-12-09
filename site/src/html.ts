@@ -48,6 +48,12 @@ export function link(href: string, html: string, attrs = ''): string {
   return `<a href="${esc(target)}"${external ? ' rel="noopener"' : ''}${attrs ? ` ${attrs}` : ''}>${html}</a>`;
 }
 
+/**
+ * Simulator screenshots and recordings leave the Dynamic Island out, so the
+ * frame draws it over the top of the screen, where the status bar leaves room.
+ */
+const ISLAND = '<span class="island" aria-hidden="true"></span>';
+
 /** A real screenshot inside a CSS-drawn iPhone. */
 export function phoneScreen(id: ScreenId, opts: { sizes?: string; eager?: boolean; className?: string } = {}): string {
   const s = SCREENS[id];
@@ -55,7 +61,7 @@ export function phoneScreen(id: ScreenId, opts: { sizes?: string; eager?: boolea
     SCREEN_WIDTHS.map((w) => `${asset(`media/generated/screen-${id}-${w}.${ext}`)} ${w}w`).join(', ');
   const sizes = opts.sizes ?? '(min-width: 1024px) 300px, 45vw';
   const loading = opts.eager ? 'eager" fetchpriority="high' : 'lazy';
-  return `<div class="device phone${opts.className ? ` ${opts.className}` : ''}"><picture>
+  return `<div class="device phone${opts.className ? ` ${opts.className}` : ''}">${ISLAND}<picture>
 <source type="image/avif" srcset="${set('avif')}" sizes="${sizes}">
 <source type="image/webp" srcset="${set('webp')}" sizes="${sizes}">
 <img src="${asset(`media/generated/screen-${id}-720.png`)}" width="1320" height="2868" alt="${esc(s.alt)}" loading="${loading}" decoding="async">
@@ -77,7 +83,7 @@ export function deviceClip(id: ClipId, opts: { eager?: boolean; className?: stri
     `<source src="${asset(`media/clips/${id}.mp4`)}" type="video/mp4">`,
     'webm' in c && c.webm ? `<source src="${asset(`media/clips/${id}.webm`)}" type="video/webm; codecs=av01.0.05M.08">` : '',
   ].join('');
-  return `<figure class="device ${c.device === 'iphone' ? 'phone' : 'ipad'}${opts.className ? ` ${opts.className}` : ''}">
+  return `<figure class="device ${c.device === 'iphone' ? 'phone' : 'ipad'}${opts.className ? ` ${opts.className}` : ''}">${c.device === 'iphone' ? ISLAND : ''}
 <video data-loop muted loop playsinline controls preload="${opts.eager ? 'metadata' : 'none'}" poster="${asset(`media/generated/poster-${id}.webp`)}" width="${c.width}" height="${c.height}" aria-describedby="${descId}">${sources}</video>
 <button type="button" class="clip-toggle" data-clip-toggle hidden><span class="visually-hidden">Pause the ${esc(opts.label ?? 'screen recording')}</span></button>
 <p class="visually-hidden" id="${descId}">${esc(c.description)}</p>
@@ -107,6 +113,7 @@ const ICONS: Record<string, string> = {
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 5h3"/>',
   tablet: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M11 17h2"/>',
   laptop: '<rect x="5" y="5.5" width="14" height="10" rx="1.5"/><path d="M3 18.5h18"/>',
+  text: '<path d="M3.5 19 8.5 5h1l5 14M5.4 14h7.2"/><path d="M15.5 19v-4.5a2.5 2.5 0 0 1 5 0V19M15.5 16.5h5"/>',
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/>',
   github:
     '<path d="M9 19c-4 1.3-4-2-5.5-2.5M15 21v-3.2a2.8 2.8 0 0 0-.8-2.2c2.6-.3 5.3-1.3 5.3-5.8a4.5 4.5 0 0 0-1.2-3.1 4.2 4.2 0 0 0-.1-3.1s-1-.3-3.2 1.2a11 11 0 0 0-5.8 0C7 3.3 6 3.6 6 3.6a4.2 4.2 0 0 0-.1 3.1 4.5 4.5 0 0 0-1.2 3.1c0 4.5 2.7 5.5 5.3 5.8a2.8 2.8 0 0 0-.8 2.2V21"/>',
