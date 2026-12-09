@@ -1,0 +1,7 @@
+# Supabase CLI local state and secrets: never committed.
+.branches
+.temp
+.env
+.env.*
+functions/.env
+functions/.env.*

@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #16181d;
+  --muted: #5d6470;
+  --line: #d9dde3;
+  --panel: #f5f7fa;
+  --accent: #1f5fd6;
+  --overdue: #b3261e;
+  --urgent: #b35c00;
+  --soon: #7a6400;
+  --ok: #2e6b30;
+  --focus: #1f5fd6;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121418;
+    --fg: #e8eaee;
+    --muted: #a1a8b3;
+    --line: #2e333b;
+    --panel: #1b1e24;
+    --accent: #8ab4ff;
+    --overdue: #ff8a80;
+    --urgent: #ffb366;
+    --soon: #e6d266;
+    --ok: #8fd694;
+    --focus: #8ab4ff;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+main { padding: 0 1.25rem 3rem; max-width: 80rem; margin: 0 auto; }
+h1 { font-size: 1.15rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 0; }
+h3 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.error { color: var(--overdue); }
+
+.bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line);
+}
+#account { display: flex; align-items: center; gap: 0.75rem; }
+
+#notice { min-height: 1.5rem; margin: 0.5rem auto; padding: 0 1.25rem; max-width: 80rem; }
+#notice[data-kind="error"] { color: var(--overdue); font-weight: 600; }
+
+button, input {
+  font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 0.35rem 0.7rem;
+}
+button { cursor: pointer; background: var(--panel); }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: 0.6; cursor: wait; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
+form label { font-weight: 600; }
+form.inline input:not([type="date"]) { flex: 1 1 16rem; min-width: 12rem; }
+#sign-in form { flex-direction: column; align-items: flex-start; max-width: 24rem; }
+#sign-in input { width: 100%; }
+
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 1rem; }
+.tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+#refresh { margin-left: auto; }
+
+table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; }
+caption { text-align: left; font-weight: 600; padding: 0.25rem 0; color: var(--muted); }
+th, td { text-align: left; vertical-align: top; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); }
+th { font-size: 0.85rem; color: var(--muted); }
+td { overflow-wrap: break-word; }
+td.mono { white-space: nowrap; }
+td form.inline { margin: 0; flex-wrap: nowrap; }
+td form.inline label { font-weight: 400; white-space: nowrap; }
+td form.inline input:not([type="date"]) { flex: 1 1 8rem; min-width: 8rem; }
+
+.badge {
+  display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+  border: 1px solid currentColor; white-space: nowrap; margin-left: 0.25rem;
+}
+.badge.overdue { color: var(--overdue); }
+.badge.urgent { color: var(--urgent); }
+.badge.soon { color: var(--soon); }
+.badge.ok { color: var(--ok); }
+.badge.muted { color: var(--muted); font-weight: 400; }
+
+#detail {
+  margin-top: 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+}
+.detail-head { display: flex; align-items: center; gap: 0.75rem; }
+.detail-head button { margin-left: auto; }
+dl { display: grid; grid-template-columns: minmax(10rem, max-content) 1fr; gap: 0.25rem 1rem; margin: 0.75rem 0; }
+dt { color: var(--muted); }
+dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }

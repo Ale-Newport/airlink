@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- connect-src is narrowed further to the exact project URL by app.js at start-up. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://*.supabase.co http://127.0.0.1:55421; base-uri 'none'; form-action 'none'">
+  <title>AirLink moderation</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>AirLink moderation</h1>
+    <div id="account" hidden>
+      <span id="account-email"></span>
+      <button type="button" id="sign-out">Sign out</button>
+    </div>
+  </header>
+
+  <p id="notice" role="status" aria-live="polite"></p>
+
+  <main>
+    <section id="not-configured" hidden>
+      <h2>Backend not configured yet</h2>
+      <p>The moderation backend URL is empty. Fill in <code>services.moderation</code> in
+        <code>packages/config/src/services.ts</code> and rebuild the site. See docs/moderation/BACKEND.md.</p>
+    </section>
+
+    <section id="sign-in" hidden aria-labelledby="sign-in-title">
+      <h2 id="sign-in-title">Sign in</h2>
+      <form id="email-form" novalidate>
+        <label for="email">Moderator email</label>
+        <input id="email" type="email" autocomplete="email" required>
+        <button type="submit">Send code</button>
+      </form>
+      <form id="code-form" hidden novalidate>
+        <label for="code">6-digit code from the email</label>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <button type="submit">Sign in</button>
+        <button type="button" id="code-back" class="link">Use another email</button>
+      </form>
+    </section>
+
+    <section id="app" hidden>
+      <nav aria-label="Views">
+        <button type="button" class="tab" data-view="queue" aria-pressed="true">Queue</button>
+        <button type="button" class="tab" data-view="blocks" aria-pressed="false">Blocks</button>
+        <button type="button" class="tab" data-view="resolved" aria-pressed="false">Resolved</button>
+        <button type="button" class="tab" data-view="suspensions" aria-pressed="false">Suspensions</button>
+        <button type="button" id="refresh">Refresh</button>
+      </nav>
+      <div id="list"></div>
+      <section id="detail" hidden tabindex="-1" aria-labelledby="detail-title"></section>
+    </section>
+  </main>
+</body>
+</html>

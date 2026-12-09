@@ -1,0 +1,67 @@
+{
+  "comment": "Reference vector for AirLink moderation signatures. TEST KEYS ONLY. Spec: docs/moderation/BACKEND.md. Regenerate with supabase/scripts/make-test-vector.ts.",
+  "peerId": {
+    "comment": "peerId = Crockford base32 (upper case, no padding) of the first 10 bytes of SHA-256(utf8(\"AirLink-v1-peer-id\") || publicKey)",
+    "testSeedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "publicKeyBase64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+    "sha256Hex": "141301ac44b04bed44e459bfc79e0f12d9eb8a5c02333191525a23eac24931bd",
+    "first10BytesHex": "141301ac44b04bed44e4",
+    "peerId": "2G9G3B24P15YTH74"
+  },
+  "report": {
+    "testSeedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "publicKeyBase64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+    "body": {
+      "v": 1,
+      "reference": "AL-7K3M-Q9TZ",
+      "kind": "report",
+      "category": "harassment",
+      "description": "Línea 1\n\"quoted\" \\ tab\there, emoji 😀, <b>not html</b>",
+      "reporter": {
+        "publicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+        "peerId": "2G9G3B24P15YTH74"
+      },
+      "subject": {
+        "peerId": "PZC9B7VR4AJKDKFD",
+        "displayName": "Zoë"
+      },
+      "content": {
+        "kind": "message",
+        "text": "You will regret this",
+        "sentAt": 1733699990000
+      },
+      "app": {
+        "version": "1.0.0",
+        "build": "11",
+        "platform": "ios"
+      },
+      "createdAt": 1733700000000,
+      "signature": "Ia2BdfQyqK+9ALCxwXUeScy8vAnjhwo2+foCBAaurshCisn5pN/hZoBncuNO1Pk6G9/I7kU82R7Gm0pGkiooAQ=="
+    },
+    "canonical": "{\"app\":{\"build\":\"11\",\"platform\":\"ios\",\"version\":\"1.0.0\"},\"category\":\"harassment\",\"content\":{\"kind\":\"message\",\"sentAt\":1733699990000,\"text\":\"You will regret this\"},\"createdAt\":1733700000000,\"description\":\"Línea 1\\n\\\"quoted\\\" \\\\ tab\\there, emoji 😀, <b>not html</b>\",\"kind\":\"report\",\"reference\":\"AL-7K3M-Q9TZ\",\"reporter\":{\"peerId\":\"2G9G3B24P15YTH74\",\"publicKey\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\"},\"subject\":{\"displayName\":\"Zoë\",\"peerId\":\"PZC9B7VR4AJKDKFD\"},\"v\":1}",
+    "signature": "Ia2BdfQyqK+9ALCxwXUeScy8vAnjhwo2+foCBAaurshCisn5pN/hZoBncuNO1Pk6G9/I7kU82R7Gm0pGkiooAQ=="
+  },
+  "list": {
+    "testSeedHex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "publicKeyBase64": "JUO5L/EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0=",
+    "body": {
+      "v": 1,
+      "issuedAt": 1733700000000,
+      "entries": [
+        {
+          "peerId": "PZC9B7VR4AJKDKFD",
+          "status": "suspended",
+          "until": 1734304800000
+        },
+        {
+          "peerId": "2G9G3B24P15YTH74",
+          "status": "banned",
+          "until": null
+        }
+      ],
+      "signature": "8sVFIFOWiuYQlmdZtMCdNRKLCNqyXrpyzm89ZS/FqkNeaW8W0wS0091/kMFFm90ZUD79FPErAJHiBxmsJOVWDw=="
+    },
+    "canonical": "{\"entries\":[{\"peerId\":\"PZC9B7VR4AJKDKFD\",\"status\":\"suspended\",\"until\":1734304800000},{\"peerId\":\"2G9G3B24P15YTH74\",\"status\":\"banned\",\"until\":null}],\"issuedAt\":1733700000000,\"v\":1}",
+    "signature": "8sVFIFOWiuYQlmdZtMCdNRKLCNqyXrpyzm89ZS/FqkNeaW8W0wS0091/kMFFm90ZUD79FPErAJHiBxmsJOVWDw=="
+  }
+}
