@@ -190,15 +190,16 @@ export function AppNavigator({
   /**
    * A tapped notification opens what it was about.
    *
-   * An invitation resolves to null and is deliberately left alone: the invite
-   * host asks its question wherever the user is, and navigating would take
-   * them away from it.
+   * A tapped invitation resolves to null and is deliberately left alone: the
+   * invite host asks its question wherever the user is, and navigating would
+   * take them away from it. Accepting from the notification opens the game.
    */
   useEffect(() => {
     if (!notificationCentre) return undefined;
     return notificationCentre.onOpened((target) => {
       if (!target || !navigationRef.isReady()) return;
-      navigationRef.navigate('Conversation', target);
+      if (target.screen === 'GameRoom') navigationRef.navigate('GameRoom', target.params);
+      else navigationRef.navigate('Conversation', target.params);
     });
   }, [navigationRef, notificationCentre]);
 
@@ -259,6 +260,9 @@ export function AppNavigator({
           headerTintColor: theme.colors.text,
           headerTitleStyle: { fontSize: 17, fontWeight: '600' },
           contentStyle: { backgroundColor: theme.colors.background },
+          // The screen behind is the tab bar, whose route name ("Tabs") is not
+          // a word anyone should read: the system chevron alone says "back".
+          headerBackButtonDisplayMode: 'minimal',
         }}
       >
         <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ headerShown: false }} />
@@ -304,7 +308,7 @@ export function AppNavigator({
         <Stack.Screen name="WatchTogether" component={WatchTogetherScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Friends" component={FriendsScreen} options={{ title: strings.profile.friends }} />
         <Stack.Screen name="Security" component={SecurityScreen} options={{ title: strings.profile.security }} />
-        <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: strings.profile.title }} />
+        <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: local.you.settings }} />
         <Stack.Screen name="DeveloperMode" component={DeveloperModeScreen} options={{ title: strings.profile.developerMode }} />
         <Stack.Screen name="BlockedUsers" component={BlockedUsersScreen} options={{ title: 'Blocked Users' }} />
         <Stack.Screen name="MyReports" component={MyReportsScreen} options={{ title: 'My Reports' }} />

@@ -33,11 +33,20 @@ const native: NativeAirLinkNotificationsSpec | null = NativeAirLinkNotifications
 
 export type NotificationPermission = 'granted' | 'denied' | 'notAsked' | 'unsupported';
 
+/**
+ * How the notification was answered: a plain tap, or one of the actions its
+ * category offers (also on Apple Watch). See `NotificationInput.category`.
+ */
+export type NotificationAction = 'open' | 'reply' | 'accept' | 'decline';
+
 export interface NotificationOpen {
   /** The conversation or game room the notification belonged to. */
   readonly threadId: string;
   /** Whatever the caller attached when it posted the notification. */
   readonly data: Record<string, string>;
+  readonly action: NotificationAction;
+  /** What the person wrote, for `reply`. */
+  readonly text?: string;
 }
 
 export interface NotificationInput {
@@ -53,6 +62,11 @@ export interface NotificationInput {
    *  `clearThread` removes when the user opens that chat. */
   threadId: string;
   data?: Record<string, string>;
+  /**
+   * The actions offered with it: `message` adds Reply, `invite` adds Accept and
+   * Decline. They travel under the payload's reserved `category` key.
+   */
+  category?: 'message' | 'invite';
 }
 
 /**
@@ -110,8 +124,20 @@ function deliver(event: NotificationOpen): void {
   for (const listener of [...listeners]) listener(event);
 }
 
-function toOpen(event: NativeNotificationOpenEvent): NotificationOpen {
-  return { threadId: event.threadId, data: parseData(event.data) };
+/** Native code puts the answer under reserved keys of the data; split them off. */
+function toOpen(threadId: string, json: string): NotificationOpen {
+  const data = parseData(json);
+  const { action, text } = data;
+  delete data.action;
+  delete data.text;
+  delete data.category;
+  const known: NotificationAction =
+    action === 'reply' || action === 'accept' || action === 'decline' ? action : 'open';
+  return { threadId, data, action: known, ...(known === 'reply' && text !== undefined ? { text } : {}) };
+}
+
+function fromEvent(event: NativeNotificationOpenEvent): NotificationOpen {
+  return toOpen(event.threadId, event.data);
 }
 
 async function consumeInitialOpen(): Promise<void> {
@@ -126,7 +152,7 @@ async function consumeInitialOpen(): Promise<void> {
     const threadId = record.threadId;
     const data = record.data;
     if (typeof threadId !== 'string' || threadId.length === 0) return;
-    deliver({ threadId, data: parseData(typeof data === 'string' ? data : '') });
+    deliver(toOpen(threadId, typeof data === 'string' ? data : ''));
   } catch {
     // A launch tap we could not read is a launch tap that opens the app on the
     // home screen. Mildly annoying; not worth an unhandled rejection during
@@ -165,7 +191,7 @@ export const notifications = {
         input.title,
         input.body,
         input.threadId,
-        JSON.stringify(input.data ?? {}),
+        JSON.stringify(input.category ? { ...input.data, category: input.category } : input.data ?? {}),
       );
     } catch {
       // The OS refuses for reasons the caller cannot do anything about - the
@@ -219,7 +245,7 @@ export const notifications = {
 
     if (nativeSubscription === null && native !== null) {
       nativeSubscription = native.onNotificationOpened((event) => {
-        deliver(toOpen(event));
+        deliver(fromEvent(event));
       });
     }
 

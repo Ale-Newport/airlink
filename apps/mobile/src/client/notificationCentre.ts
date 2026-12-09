@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { chatCenterFor, isOutgoing, type ChatCenter, type ConversationSummary } from '../screens/chat/chatCenter.js';
 import { inviteCentreFor, type GameInviteCentre } from '../screens/play/inviteCentre.js';
-import { notifications, type NotificationPermission } from '../native/notifications.js';
+import { notifications, type NotificationOpen, type NotificationPermission } from '../native/notifications.js';
+import type { RootStackParams } from '../navigation/routes.js';
 import { useAppStore } from '../state/index.js';
 import type { AirLinkClient } from './AirLinkClient.js';
 import { local } from '../screens/you/localStrings.js';
@@ -56,6 +57,11 @@ export interface ChatThreadTarget {
   readonly peerKey: string;
   readonly title: string;
 }
+
+/** Where an answered notification takes the app, if anywhere. */
+export type NotificationTarget =
+  | { readonly screen: 'Conversation'; readonly params: ChatThreadTarget }
+  | { readonly screen: 'GameRoom'; readonly params: RootStackParams['GameRoom'] };
 
 /** The prefix that tells an invitation's thread from a conversation's. */
 const INVITE_THREAD = 'invite:';
@@ -202,20 +208,28 @@ export class NotificationCentre {
   }
 
   /**
-   * A tap on a notification, already resolved to somewhere the app can go.
+   * A notification answered, already resolved to somewhere the app can go.
+   *
+   * A plain tap opens the conversation. The actions do their work here and
+   * mostly go nowhere, because they are often given from the lock screen or a
+   * Watch with the app in the background:
+   *
+   *  - Reply stores the message in the conversation, exactly as the composer
+   *    would, and sends it over whatever link is up - or later, when one is.
+   *    Answering is reading, so the conversation is marked read first.
+   *  - Decline tells the other phone no.
+   *  - Accept takes the invitation and opens the game, which is played here.
    *
    * Wrapped here rather than subscribed to from the navigator so that every
-   * call into the native module lives in this one file, guards included. The
-   * handler is given null when the notification leads nowhere - an invitation,
-   * or a conversation since cleared - and the navigator does nothing with it.
+   * call into the native module lives in this one file, guards included.
    */
-  onOpened(handler: (target: ChatThreadTarget | null) => void): () => void {
+  onOpened(handler: (target: NotificationTarget | null) => void): () => void {
     try {
       return notifications.onOpened((event) => {
-        // They have answered it by tapping it, whatever it was.
+        // They have answered it, whatever it was.
         this.clearThread(event.threadId);
         try {
-          handler(this.threadTarget(event.threadId));
+          handler(this.answer(event));
         } catch {
           // A navigation that fails is not worth taking the app down for.
         }
@@ -223,6 +237,37 @@ export class NotificationCentre {
     } catch {
       return () => undefined;
     }
+  }
+
+  /** Act on an answered notification and say where, if anywhere, to go next. */
+  answer(event: NotificationOpen): NotificationTarget | null {
+    if (event.threadId.startsWith(INVITE_THREAD)) {
+      const inviteId = event.threadId.slice(INVITE_THREAD.length);
+      if (event.action === 'decline') {
+        this.safe(() => this.invites.decline(inviteId));
+        return null;
+      }
+      if (event.action !== 'accept') return null;
+      const record = this.safe(() => this.invites.accept(inviteId));
+      if (!record) return null;
+      return {
+        screen: 'GameRoom',
+        params: { peerKey: record.peerKey, gameId: record.gameId, gameSessionId: record.sessionId, isHost: record.isHost },
+      };
+    }
+
+    const target = this.threadTarget(event.threadId);
+    if (!target) return null;
+    if (event.action !== 'reply') return { screen: 'Conversation', params: target };
+
+    const text = event.text?.trim() ?? '';
+    if (text.length > 0) {
+      this.safe(() => {
+        this.chat.markRead(event.threadId, target.peerKey);
+        this.chat.send(target.peerKey, target.title, text, null);
+      });
+    }
+    return null;
   }
 
   /** Every decision this session, newest last. For tests and Developer Mode. */
@@ -383,6 +428,8 @@ export class NotificationCentre {
           body: input.body,
           threadId: input.threadId,
           data: input.data,
+          // The actions Apple Watch shows under the mirrored notification.
+          category: input.kind,
         })
         .catch(() => undefined),
     );

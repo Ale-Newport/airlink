@@ -345,3 +345,54 @@ test('a game invitation badges the Play tab', async () => {
   // And nothing claims the Chat tab has anything waiting on it.
   expect(screen.queryByLabelText(new RegExp(local.notify.badgeChats(1), 'i'))).toBeNull();
 }, 30000);
+
+test('a reply from the notification, or from a Watch, is kept in the conversation and marks it read', async () => {
+  const client = await freshClient();
+  const centre = notificationCentreFor(client);
+  const conversationId = seedConversation(client, {
+    peerId: GRACE,
+    displayName: GRACE_NAME,
+    conversationId: 'conv-grace',
+    messageId: 'msg-1',
+    unread: true,
+  });
+  centre.refresh();
+
+  const target = centre.answer({ threadId: conversationId, data: {}, action: 'reply', text: '  On my way  ' });
+
+  // Answered where it was shown: nothing to navigate to.
+  expect(target).toBeNull();
+  const page = chatCenterFor(client).readPage(conversationId, 10);
+  const mine = page.messages.find((message) => message.body === 'On my way');
+  // Nobody is in range under Jest, so it waits in the queue like any message.
+  expect(mine?.status).toBe('pending');
+  expect(client.db.conversations.get(conversationId)?.unreadCount).toBe(0);
+});
+
+test('a tap opens the conversation, and an empty reply sends nothing', async () => {
+  const client = await freshClient();
+  const centre = notificationCentreFor(client);
+  const conversationId = seedConversation(client, {
+    peerId: GRACE,
+    displayName: GRACE_NAME,
+    conversationId: 'conv-grace',
+    messageId: 'msg-1',
+    unread: true,
+  });
+
+  expect(centre.answer({ threadId: conversationId, data: {}, action: 'open' })).toEqual({
+    screen: 'Conversation',
+    params: { peerKey: GRACE, title: GRACE_NAME },
+  });
+
+  centre.answer({ threadId: conversationId, data: {}, action: 'reply', text: '   ' });
+  expect(chatCenterFor(client).readPage(conversationId, 10).messages).toHaveLength(1);
+});
+
+test('answering an invitation that has already gone does nothing', async () => {
+  const client = await freshClient();
+  const centre = notificationCentreFor(client);
+  expect(centre.answer({ threadId: 'invite:gone', data: {}, action: 'accept' })).toBeNull();
+  expect(() => centre.answer({ threadId: 'invite:gone', data: {}, action: 'decline' })).not.toThrow();
+  expect(centre.answer({ threadId: 'conv-unknown', data: {}, action: 'reply', text: 'Hi' })).toBeNull();
+});

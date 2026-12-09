@@ -90,7 +90,55 @@ import UserNotifications
     /// called both from launch and from the module's `init` is what makes the
     /// ordering impossible to get wrong.
     @objc public func claimDelegate() {
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories(Self.categories)
+    }
+
+    // MARK: - Actions
+
+    /**
+     * What a notification can be answered with without opening the app.
+     *
+     * These are what Apple Watch shows under a mirrored iPhone notification,
+     * which is the whole of AirLink's Watch support: there is no Watch app. A
+     * text reply offers the keyboard, dictation and the Watch's quick replies.
+     *
+     * Reply and Decline run in the background: the answer goes to JavaScript,
+     * which keeps the message in the conversation and sends it over whatever
+     * link is up, or later when one is. Accept opens the app, because the game
+     * is played on this phone.
+     */
+    private static let messageCategory = "AIRLINK_MESSAGE"
+    private static let inviteCategory = "AIRLINK_INVITE"
+
+    private static var categories: Set<UNNotificationCategory> {
+        let reply = UNTextInputNotificationAction(
+            identifier: "reply",
+            title: "Reply",
+            options: [],
+            textInputButtonTitle: "Send",
+            textInputPlaceholder: "Message"
+        )
+        let accept = UNNotificationAction(identifier: "accept", title: "Accept", options: [.foreground])
+        let decline = UNNotificationAction(identifier: "decline", title: "Decline", options: [.destructive])
+        return [
+            UNNotificationCategory(identifier: messageCategory, actions: [reply], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: inviteCategory, actions: [accept, decline], intentIdentifiers: [], options: []),
+        ]
+    }
+
+    /// The category JavaScript asked for, under the reserved `category` key of
+    /// the payload. Anything else gets no actions: tapping still opens it.
+    private static func category(fromDataJson json: String) -> String? {
+        guard let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let name = object["category"] as? String else { return nil }
+        switch name {
+        case "message": return messageCategory
+        case "invite": return inviteCategory
+        default: return nil
+        }
     }
 
     // MARK: - Permission
@@ -145,6 +193,9 @@ import UserNotifications
         // and is what clearThread matches on when the user opens that chat.
         content.threadIdentifier = threadId
         content.userInfo = ["threadId": threadId, "data": dataJson]
+        if let category = Self.category(fromDataJson: dataJson) {
+            content.categoryIdentifier = category
+        }
 
         // A nil trigger means "deliver now", which is the only kind of
         // notification this app has: the message is already on the device. A
@@ -261,7 +312,16 @@ extension LocalNotifications: UNUserNotificationCenterDelegate {
     public func userNotificationCenter(_ center: UNUserNotificationCenter,
                                        didReceive response: UNNotificationResponse,
                                        withCompletionHandler completionHandler: @escaping () -> Void) {
-        let payload = Self.payload(from: response.notification)
+        var payload = Self.payload(from: response.notification)
+        payload["data"] = Self.merge(action: response, into: payload["data"] as? String ?? "{}")
+
+        // An answer given from the lock screen or a Watch reaches an app that
+        // may be suspended or not running. Ask for a little time so JavaScript
+        // can start, store the reply and hand it to a link; the task ends on
+        // its own well inside the system's limit.
+        if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
+            Self.holdBackgroundTime()
+        }
 
         // Reading the delegate and stashing the payload happen under the same
         // lock: a subscription landing between the two would find the stash
@@ -273,6 +333,46 @@ extension LocalNotifications: UNUserNotificationCenterDelegate {
         }
         listener?.emitNotificationOpened(payload)
         completionHandler()
+    }
+
+    /// Adds `action` ("open", "reply", "accept", "decline") and, for a reply,
+    /// `text` to the payload's data, which is how they reach JavaScript without
+    /// changing the event's shape.
+    private static func merge(action response: UNNotificationResponse, into dataJson: String) -> String {
+        var object: [String: Any] = [:]
+        if let data = dataJson.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            object = parsed
+        }
+        switch response.actionIdentifier {
+        case UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier:
+            object["action"] = "open"
+        default:
+            object["action"] = response.actionIdentifier
+        }
+        if let text = (response as? UNTextInputNotificationResponse)?.userText {
+            object["text"] = text
+        }
+        guard let encoded = try? JSONSerialization.data(withJSONObject: object),
+              let json = String(data: encoded, encoding: .utf8) else { return dataJson }
+        return json
+    }
+
+    private static let backgroundSeconds: TimeInterval = 20
+
+    private static func holdBackgroundTime() {
+        DispatchQueue.main.async {
+            var task: UIBackgroundTaskIdentifier = .invalid
+            task = UIApplication.shared.beginBackgroundTask(withName: "AirLinkNotificationAnswer") {
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + backgroundSeconds) {
+                guard task != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
+        }
     }
 
     private static func payload(from notification: UNNotification) -> [String: Any] {
