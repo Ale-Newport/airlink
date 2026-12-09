@@ -237,6 +237,11 @@ describe('FileRepository and TransferRepository', () => {
       contentHash: new Uint8Array(0), localPath: null, width: null, height: null, durationMs: null, createdAt: NOW,
     });
     expect(r.files.get('incoming')?.contentHash).toEqual(new Uint8Array(0));
+    // A person blocked before any handshake is stored with no identity key.
+    r.peers.upsertSeen({ peerId: 'STRANGER', displayName: 'Blocked person', identityPublic: new Uint8Array(0), now: NOW });
+    r.peers.setTrust('STRANGER', 'blocked', 'none', NOW);
+    expect(r.peers.get('STRANGER')?.trustState).toBe('blocked');
+    expect(r.peers.get('STRANGER')?.identityPublic).toEqual(new Uint8Array(0));
   });
 
   it('tracks a resumable transfer', () => {

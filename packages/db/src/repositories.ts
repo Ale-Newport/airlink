@@ -370,7 +370,7 @@ export class PeerRepository {
     this.db
       .prepare(
         `INSERT INTO peers (peer_id, display_name, identity_public, platform, first_seen_at, last_seen_at, trust_state)
-         VALUES (?, ?, ?, ?, ?, ?, 'known')
+         VALUES (?, ?, ${EMPTY_BLOB_OK}, ?, ?, ?, 'known')
          ON CONFLICT(peer_id) DO UPDATE SET
            display_name = excluded.display_name,
            platform     = COALESCE(excluded.platform, peers.platform),
