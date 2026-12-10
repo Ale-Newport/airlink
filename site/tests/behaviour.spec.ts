@@ -3,6 +3,7 @@ import { BASE, REFERENCE } from './helpers.ts';
 
 const RELEASED = 'http://127.0.0.1:4322';
 const MODERATED = 'http://127.0.0.1:4323';
+const UNMODERATED = 'http://127.0.0.1:4324';
 
 // --------------------------------------------------------- App Store state
 
@@ -36,7 +37,7 @@ test('released (one config flip): the official badge links to the listing everyw
 // ---------------------------------------------------------------- report
 
 test('with no moderation URL the report page offers email with a reference @cross', async ({ page }) => {
-  await page.goto(`${BASE}report/`);
+  await page.goto(`${UNMODERATED}${BASE}report/`);
   await expect(page.locator('[data-report-form]')).toHaveCount(0);
   const mail = page.locator('[data-report-mail]');
   const href = (await mail.getAttribute('href')) ?? '';
@@ -49,7 +50,7 @@ test('with no moderation URL the report page offers email with a reference @cros
 });
 
 test('without JavaScript the report page still gives the email route', async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: 'http://127.0.0.1:4321' });
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: UNMODERATED });
   const page = await context.newPage();
   await page.goto(`${BASE}report/`);
   await expect(page.locator('[data-report-mail]')).toHaveAttribute('href', 'mailto:airlinkapp.support@gmail.com?subject=AirLink%20report');
@@ -146,7 +147,7 @@ test('the moderation URL is the only extra origin the CSP allows', async ({ page
     'content',
     /connect-src 'self' https:\/\/moderation\.example\.test;/,
   );
-  await page.goto(`${BASE}report/`);
+  await page.goto(`${UNMODERATED}${BASE}report/`);
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'self';/);
 });
 

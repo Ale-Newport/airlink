@@ -19,15 +19,15 @@ export const services = {
    */
   moderation: {
     /** e.g. https://abcdefghijklmnop.supabase.co */
-    url: '',
+    url: 'https://uanempajbragtsfacdol.supabase.co',
     /** The project's anon (public) key. */
-    anonKey: '',
+    anonKey: 'sb_publishable_0DZikK74Zmu5xfKCzXpHXg_aidu-u9h',
     /**
      * Base64 Ed25519 public key that signs the suspension list. The app
      * refuses a list this key did not sign, so the list can be trusted from
      * any source.
      */
-    listPublicKey: '',
+    listPublicKey: 'WhevcG9VYVM++CaDhH6ApwLWAJVwn+M48jK5MCbEhgA=',
   },
 } as const;
 

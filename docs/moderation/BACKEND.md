@@ -67,8 +67,8 @@ functions.
 
 ## Owner setup, step by step
 
-Nothing below has been done yet: no project exists. Every step is manual and is
-done once. Commands run from the repository root. Keep every secret out of the
+Done on 2026-12-10 for project `uanempajbragtsfacdol` (Free plan, EU). Every
+step is manual and is done once; keep this list for a rebuild. Commands run from the repository root. Keep every secret out of the
 repository, chat and screenshots.
 
 1. **Create the project.** On supabase.com, sign in, create a new project on
@@ -81,8 +81,10 @@ repository, chat and screenshots.
    ```sh
    supabase login                      # opens the browser once
    supabase link --project-ref <ref>   # asks for the database password
-   supabase db push                    # applies supabase/migrations/*
+   supabase db push --remote           # applies supabase/migrations/*
    ```
+   Newer CLIs target a local Docker stack by default: without `--remote`,
+   `db push` fails with "failed to connect to postgres … 127.0.0.1".
    `db push` also enables `pg_cron` and `pg_net` and schedules both jobs.
 
 3. **Deploy the three functions.** `verify_jwt = false` is read from
@@ -149,10 +151,14 @@ repository, chat and screenshots.
 8. **Auth for the admin page.**
    - Authentication → Sign In / Providers: **Email** enabled; **"Allow new users
      to sign up" off** (moderators are created by you, nobody signs up).
-   - Authentication → Email Templates → **Magic Link**: paste the body of
-     `supabase/templates/magic_link.html` (it shows `{{ .Token }}`, the 6-digit
-     code). Subject: "Your AirLink moderation sign-in code". The admin page uses
-     the code, not the link.
+   - Authentication → **URL Configuration**: Site URL and one Redirect URL both
+     `https://ale-newport.github.io/airlink/moderation/admin/`.
+   - Email templates can only be edited once custom SMTP is set up. Without
+     it, the default Magic Link email carries a **link**, and the admin page
+     signs in from that link (it reads the session from the URL fragment and
+     removes it). With custom SMTP you can instead paste
+     `supabase/templates/magic_link.html` (subject "Your AirLink moderation
+     sign-in code"), which shows the 6-digit code the page also accepts.
    - Optional: set the email OTP expiry to 600 seconds.
    - The built-in email sender is heavily rate-limited (a few emails per hour)
      and only delivers to the project team's addresses. That is enough for one
@@ -170,13 +176,13 @@ repository, chat and screenshots.
     ```ts
     moderation: {
       url: 'https://<ref>.supabase.co',
-      anonKey: '<Project Settings → API: the anon / publishable key>',
+      anonKey: '<Project Settings → API Keys: the publishable key, sb_publishable_…>',
       listPublicKey: '<listPublicKey from step 4>',
     },
     ```
     These three are public values. Never put the service-role key, the signing
-    seed or any other secret there. The site build generates
-    `moderation/admin/config.js` from the first two.
+    seed or any other secret there. Put the first two in
+    `moderation/admin/config.js` as well (the site build copies it unchanged).
 
 11. **Keepalive.** GitHub → repository Settings → Secrets and variables →
     Actions → **Variables** → New variable `MODERATION_URL` =

@@ -140,13 +140,16 @@
     const email = $('email').value.trim();
     if (!$('email').checkValidity() || !email) return notice('Enter a valid email address.', 'error');
     try {
-      await request('/auth/v1/otp', { method: 'POST', body: { email, create_user: false } });
+      // redirect_to brings the sign-in link back to this page (it must be in
+      // Supabase's allowed redirect URLs, or the link goes to the Site URL).
+      const back = encodeURIComponent(location.origin + location.pathname);
+      await request(`/auth/v1/otp?redirect_to=${back}`, { method: 'POST', body: { email, create_user: false } });
       pendingEmail = email;
       $('email-form').hidden = true;
       $('code-form').hidden = false;
       $('code').value = '';
       $('code').focus();
-      notice(`If ${email} is a moderator account, a 6-digit code is on its way.`);
+      notice(`If ${email} is a moderator account, an email is on its way. Type its 6-digit code, or open its sign-in link in this browser.`);
     } catch (e) {
       notice(`Could not send a code: ${e.message}`, 'error');
     }
@@ -158,16 +161,47 @@
     if (!/^\d{6}$/.test(token)) return notice('The code is 6 digits.', 'error');
     try {
       const s = await request('/auth/v1/verify', { method: 'POST', body: { type: 'email', email: pendingEmail, token } });
-      session.set(s);
-      if (!(await rpc('is_moderator'))) {
-        await signOut();
-        return notice('This account is not a moderator. Ask the owner to add it.', 'error');
-      }
-      notice('');
-      render();
+      await finishSignIn(s);
     } catch (e) {
       notice(`Sign-in failed: ${e.message}`, 'error');
     }
+  }
+
+  async function finishSignIn(s) {
+    session.set(s);
+    if (!(await rpc('is_moderator'))) {
+      await signOut();
+      return notice('This account is not a moderator. Ask the owner to add it.', 'error');
+    }
+    notice('');
+    render();
+  }
+
+  // Supabase's default email (no custom SMTP) carries a sign-in link, not a
+  // code. The link comes back here with the session in the URL fragment;
+  // take it, then remove it from the address bar and history.
+  async function signInFromLink() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const error = params.get('error_description') || params.get('error');
+    if (!params.get('access_token') && !error) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (error) {
+      notice(`Sign-in failed: ${error.replace(/\+/g, ' ')}`, 'error');
+      return false;
+    }
+    try {
+      const token = params.get('access_token');
+      const user = await request('/auth/v1/user', { token });
+      await finishSignIn({
+        access_token: token,
+        refresh_token: params.get('refresh_token'),
+        expires_in: Number(params.get('expires_in')) || 3600,
+        user,
+      });
+    } catch (e) {
+      notice(`Sign-in failed: ${e.message}`, 'error');
+    }
+    return true;
   }
 
   async function signOut() {
@@ -442,7 +476,8 @@
       });
     }
     window.addEventListener('hashchange', openFromHash);
-    render();
+    if (!(URL_BASE && ANON)) return render();
+    signInFromLink().then((done) => done || render());
   }
 
   start();

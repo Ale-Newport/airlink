@@ -1,10 +1,11 @@
 /**
  * Playwright suite for the website.  Run `pnpm site:build` first, then
- * `pnpm site:test`. Three servers:
- *   4321  site/dist as built (the real config: unreleased, no moderation URL)
+ * `pnpm site:test`. Four servers:
+ *   4321  site/dist as built (the real config)
  *   4322  a test build with the App Store listing switched on
  *   4323  a test build with a (mocked) moderation backend URL
- * The two test builds go to site/.test-dist/ and are never deployed.
+ *   4324  a test build with no moderation backend (the email fallback)
+ * The test builds go to site/.test-dist/ and are never deployed.
  */
 import { defineConfig, devices } from '@playwright/test';
 
@@ -30,6 +31,7 @@ export default defineConfig({
     { command: 'node site/serve.mjs', cwd: '..', port: 4321, env: { PORT: '4321' }, reuseExistingServer: !process.env.CI },
     variant('released', { appleId: '6700000000', released: true }, 4322),
     variant('moderation', { moderationUrl: 'https://moderation.example.test', moderationAnonKey: 'test-anon-key' }, 4323),
+    variant('unmoderated', { moderationUrl: '', moderationAnonKey: '' }, 4324),
   ],
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

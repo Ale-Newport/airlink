@@ -11,3 +11,8 @@ paths = ['''apps/mobile/ios/Podfile\.lock''']
 description = "Fake 6-byte advertisement tokens used as test fixtures"
 paths = ['''apps/mobile/__tests__/.*\.test\.tsx?''']
 regexes = ['''token: 'a1b2c3d4e5f6'''']
+
+[[allowlists]]
+description = "Supabase publishable key: public by design (shipped in the app and website; RLS denies it every table). Only this exact key, only in the two config files"
+paths = ['''packages/config/src/services\.ts''', '''moderation/admin/config\.js''']
+regexes = ['''sb_publishable_0DZikK74Zmu5xfKCzXpHXg_aidu-u9h''']

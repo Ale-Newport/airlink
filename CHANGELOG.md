@@ -48,6 +48,9 @@ marketing version.
   "Powered by React Native". Settings is titled "Settings".
 - No analytics or crash reporting (PostHog and Sentry removed).
 - Moderation decisions and closed reports are deleted a year after they end.
+- The moderation backend is configured (Supabase, EU): the app and the website
+  send reports to it, and the admin console also signs in from Supabase's
+  default sign-in link, so no custom SMTP is needed.
 
 
 ### Fixed
