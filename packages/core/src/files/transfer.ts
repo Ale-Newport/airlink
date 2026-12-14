@@ -19,6 +19,7 @@ import { bytesEqual } from '../util/bytes.js';
 import type { Clock } from '../util/time.js';
 import { ChunkBitmap } from './bitmap.js';
 import {
+  MAX_FRAGMENTED_MESSAGE_BYTES,
   chooseRunLength,
   chunkDigest,
   computeFileHash,
@@ -60,6 +61,13 @@ export interface TransferWire {
   readonly payloadBudget: number;
   /** Largest single datagram the live link carries, before framing. */
   readonly datagramBytes: number;
+  /**
+   * How many chunk messages the reliability layer below has had to send again
+   * because the link lost them, ever. Only ever compared with an earlier value
+   * of itself. Absent where nothing below counts them, which keeps every chunk
+   * message inside one datagram.
+   */
+  readonly retransmissions?: number;
 }
 
 export interface TransferListener {
@@ -272,6 +280,19 @@ export class OutgoingTransfer extends BaseTransfer {
   private sendCursor = 0;
   private peerWindow = DEFAULT_TUNING.receiveWindowMessages;
   private pumping = false;
+  /**
+   * How large a message may grow past one datagram, in bytes; 0 holds every
+   * message to a single datagram.
+   *
+   * Earned, the way TCP earns its window: it starts at zero, doubles with each
+   * acknowledgement that arrives while the link below has retransmitted
+   * nothing, and drops straight back to zero the moment it has. A clean GATT
+   * link is at full size within a few dozen messages; a lossy one never leaves
+   * single datagrams, which is the only size at which a 15% loss rate still
+   * gets anything through.
+   */
+  private messageBytes = 0;
+  private retransmissionsSeen: number | undefined;
 
   constructor(
     offer: FileOffer,
@@ -284,6 +305,7 @@ export class OutgoingTransfer extends BaseTransfer {
     super(offer, wire, clock, listener, tuning);
     this.acked = new ChunkBitmap(offer.totalChunks);
     this.sent = new ChunkBitmap(offer.totalChunks);
+    this.retransmissionsSeen = wire.retransmissions;
   }
 
   override get transferredBytes(): number {
@@ -354,6 +376,7 @@ export class OutgoingTransfer extends BaseTransfer {
   handleAck(msg: FileChunkAckMessage): void {
     if (this.isFinished) return;
     const total = this.offer.totalChunks;
+    const ackedBefore = this.acked.receivedCount;
 
     const prefix = Math.min(msg.prefix, total);
     for (let i = 0; i < prefix; i++) this.acked.set(i);
@@ -383,8 +406,24 @@ export class OutgoingTransfer extends BaseTransfer {
 
     this.peerWindow = msg.window;
     this.retireInFlight();
+    this.adaptMessageSize(this.acked.receivedCount > ackedBefore);
     this.recordProgress();
     void this.pump();
+  }
+
+  private adaptMessageSize(advanced: boolean): void {
+    const losses = this.wire.retransmissions;
+    if (losses === undefined) return;
+    if (this.retransmissionsSeen === undefined || losses !== this.retransmissionsSeen) {
+      this.retransmissionsSeen = losses;
+      this.messageBytes = 0;
+      return;
+    }
+    if (!advanced) return;
+    this.messageBytes = Math.min(
+      MAX_FRAGMENTED_MESSAGE_BYTES,
+      this.messageBytes === 0 ? 2 * this.offer.chunkSize : 2 * this.messageBytes,
+    );
   }
 
   handleComplete(peerHash: Uint8Array): void {
@@ -410,6 +449,9 @@ export class OutgoingTransfer extends BaseTransfer {
     for (const entry of this.inFlight.values()) this.reopen(entry);
     this.inFlight.clear();
     this.attempts.clear();
+    // Nothing is known about the new link yet; it earns its message size again.
+    this.messageBytes = 0;
+    this.retransmissionsSeen = this.wire.retransmissions;
     this.throughput.reset(this.transferredBytes, this.clock.now());
     void this.pump();
   }
@@ -557,6 +599,7 @@ export class OutgoingTransfer extends BaseTransfer {
           this.wire.payloadBudget,
           this.wire.datagramBytes,
           this.transferId.length,
+          this.messageBytes,
         );
         let run = 0;
         while (

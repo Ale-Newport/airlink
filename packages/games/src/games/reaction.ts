@@ -452,6 +452,11 @@ export const reaction: GameDefinition<ReactionState, ReactionAction> = {
     };
   },
 
+  /** Every player owes an action at once until the match is decided. */
+  concurrent(state): boolean {
+    return !isMatchOver(state);
+  },
+
   /**
    * The next player who still owes an action. Advisory only - a UI prompt and a
    * deterministic ordering for the headless drivers - never a gate: any player

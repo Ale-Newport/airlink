@@ -37,7 +37,7 @@ import {
   type PlayerId,
   type ValidationResult,
 } from '../engine.js';
-import { MAX_WORD_LENGTH, MIN_WORD_LENGTH, isWord } from './wordList.js';
+import { MAX_WORD_LENGTH, MIN_WORD_LENGTH, everyWordForm, isWord } from './wordList.js';
 
 export const GRID_SIZE = 4;
 export const CELL_COUNT = GRID_SIZE * GRID_SIZE;
@@ -190,7 +190,12 @@ function wordsBy(state: WordDuelState, player: PlayerId): Set<string> {
 export const wordDuel: GameDefinition<WordDuelState, WordDuelAction> = {
   id: 'word-duel',
   name: 'Word Duel',
-  protocolVersion: 1,
+  /*
+   * 2: the dictionary accepts inflections ("cats", "walked", "ran"). A word one
+   * build accepts and the other refuses would split the two boards, so the
+   * builds must not meet.
+   */
+  protocolVersion: 2,
   mode: GameMode.TURN_BASED,
   minPlayers: 2,
   maxPlayers: 2,
@@ -384,15 +389,13 @@ function buildPrefixSet(): Set<string> {
   if (prefixCache) return prefixCache;
   const set = new Set<string>();
   // Only prefixes long enough to prune usefully; below that almost everything
-  // is a prefix and the set is pure overhead.
-  for (const word of DICTIONARY_FOR_PREFIXES) {
+  // is a prefix and the set is pure overhead. Built from every accepted FORM,
+  // not just the listed base words: "walk" is not a prefix of any listed word,
+  // so a set built from the list alone would stop the search at "walk" and
+  // never find the "walked" sitting on the grid.
+  for (const word of everyWordForm()) {
     for (let length = 2; length < word.length; length++) set.add(word.slice(0, length));
   }
   prefixCache = set;
   return set;
 }
-
-// Imported lazily via the module so the prefix set is built once, on first use,
-// rather than at import time - a cold start should not pay for a feature the
-// user may never open.
-import { DICTIONARY as DICTIONARY_FOR_PREFIXES } from './wordList.js';

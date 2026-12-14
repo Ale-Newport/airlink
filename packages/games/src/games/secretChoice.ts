@@ -322,6 +322,10 @@ export function createSecretChoice(
      * prompt with, so this reports the lowest-indexed player who has yet to
      * choose. It is an ordering for the UI, not a rule.
      */
+    concurrent(state): boolean {
+      return currentRound(state) < PROMPTS_PER_GAME;
+    },
+
     currentTurn(state): PlayerId | null {
       const round = currentRound(state);
       if (round >= PROMPTS_PER_GAME) return null;

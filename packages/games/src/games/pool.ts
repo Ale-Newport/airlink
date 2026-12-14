@@ -181,6 +181,21 @@ export interface PoolState {
   readonly winner: number;
   readonly ending: number;
   readonly shots: number;
+  /**
+   * The latest shot - in flight, or the one that made `shots` what it is - or
+   * null before the break. A guest animates a shot by replaying it on the table from before, so
+   * it must replay THIS one: the action log cannot say which shot a snapshot is
+   * of when the snapshot overtook the action, and replaying whichever shot it
+   * saw last drew the wrong one. Quantised as on the wire.
+   */
+  readonly lastShot: PoolShot | null;
+}
+
+export interface PoolShot {
+  /** Radians, in whole milliradians. */
+  readonly angle: number;
+  /** 0..1, in whole thousandths. */
+  readonly power: number;
 }
 
 export interface PoolAction extends GameAction {
@@ -403,6 +418,11 @@ export function poolBeginShot(state: PoolState, angle: number, power: number): P
     firstHit: -1,
     pottedThisShot: [],
     ballInHand: false,
+    // As the wire carries it, so the record survives a snapshot exactly.
+    lastShot: {
+      angle: Math.round(normaliseAngle(angle) * 1000) / 1000 || 0,
+      power: Math.round(Math.min(1, Math.max(0, power)) * 1000) / 1000,
+    },
   };
 }
 
@@ -590,6 +610,7 @@ function resolveShot(state: PoolState): PoolState {
     pottedThisShot: [],
     broken: true,
     shots: state.shots + 1,
+    lastShot: state.lastShot,
   };
 
   // -- the 8-ball ends the game either way ---------------------------------
@@ -774,6 +795,15 @@ function encodeBalls(balls: readonly PoolBall[]): { pos: number[]; vel: number[]
   return { pos, vel, mask };
 }
 
+function decodeShot(value: CborValue): PoolShot {
+  const shot = asArray(value, 'pool.lastShot', 2);
+  if (shot.length !== 2) throw new GameDecodeError('pool.lastShot: expected an angle and a power');
+  return {
+    angle: asInt(shot[0], 'pool.lastShot.angle', 0, MAX_ANGLE_MILLI) / 1000,
+    power: asInt(shot[1], 'pool.lastShot.power', 0, 1000) / 1000,
+  };
+}
+
 function normaliseAngle(angle: number): number {
   if (!Number.isFinite(angle)) return Number.NaN; // let the encoder produce garbage the decoder will reject
   const wrapped = angle % TAU;
@@ -807,6 +837,7 @@ export const pool: GameDefinition<PoolState, PoolAction> = {
       winner: -1,
       ending: PoolEnding.NONE,
       shots: 0,
+      lastShot: null,
     };
   },
 
@@ -869,6 +900,8 @@ export const pool: GameDefinition<PoolState, PoolAction> = {
       e: state.ending,
       c: state.shots,
     };
+    // Absent before the break, and from a build that did not send it.
+    if (state.lastShot) value.l = [toMilli(state.lastShot.angle), toMilli(state.lastShot.power)];
     // Velocities and the in-flight bookkeeping only exist while a shot is in
     // flight; at rest they are all zero, so leaving them out keeps a snapshot
     // small. Their presence is what tells the decoder a shot is running.
@@ -931,6 +964,7 @@ export const pool: GameDefinition<PoolState, PoolAction> = {
       winner: asInt(m.w, 'pool.winner', -1, 1),
       ending: asInt(m.e, 'pool.ending', 0, 3),
       shots: asInt(m.c, 'pool.shots', 0, 1_000_000),
+      lastShot: m.l === undefined ? null : decodeShot(m.l),
     };
   },
 

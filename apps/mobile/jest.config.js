@@ -58,4 +58,6 @@ module.exports = {
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   testEnvironment: 'node',
+  // Shared helpers for the tests, not tests themselves.
+  testPathIgnorePatterns: ['/node_modules/', '/__tests__/support/'],
 };

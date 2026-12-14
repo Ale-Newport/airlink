@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, fitGrid, Hint, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { REVERSI_SIZE, reversiLegalMoves, type ReversiState } from '../gameTypes.js';
@@ -81,17 +81,17 @@ export function ReversiBoard({
   // Sized from BOTH numbers, so the board cannot run off the bottom of a short
   // box and force the scene to scroll.
   const cap = useBoardCap(MAX_BOARD, height, CHROME_HEIGHT);
-  const box = Math.min(width, height - CHROME_HEIGHT, cap);
   const gap = theme.spacing.xs;
-  // The square is floored to whole points and the surface sized back up from
-  // it, rather than the other way round. Eight fractional widths and seven gaps
-  // can total a hair more than the row they sit in, and a row one ten-thousandth
-  // of a point too wide wraps its last column onto a ninth line.
-  const square = Math.max(
-    SMALLEST_SQUARE,
-    Math.floor((box - theme.spacing.sm * 2 - gap * (REVERSI_SIZE - 1)) / REVERSI_SIZE),
-  );
-  const board = square * REVERSI_SIZE + gap * (REVERSI_SIZE - 1) + theme.spacing.sm * 2;
+  // Floored to whole points with the surface sized back up from it - see
+  // `fitGrid` for the ninth row this used to grow.
+  const { cell: square, width: board } = fitGrid({
+    width: Math.min(width, cap),
+    height: Math.min(height - CHROME_HEIGHT, cap),
+    columns: REVERSI_SIZE,
+    gap,
+    padding: theme.spacing.sm,
+    minCell: SMALLEST_SQUARE,
+  });
 
   /**
    * Where this device may play, right now.

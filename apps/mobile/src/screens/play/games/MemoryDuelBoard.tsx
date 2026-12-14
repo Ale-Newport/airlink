@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Label, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, fitGrid, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { MEMORY_PAIRS, type MemoryDuelState } from '../gameTypes.js';
@@ -72,11 +72,18 @@ export function MemoryDuelBoard({
   // A floor as well as a ceiling. Sixteen cards ARE the touch targets here, so
   // a board that shrank with the box until they were 30pt would fail the 44pt
   // rule; below this size the cards stop shrinking and the board keeps its
-  // dignity instead.
-  const smallest = MIN_TARGET * GRID + theme.spacing.sm * 2 + gap * (GRID - 1);
+  // dignity instead. The card is whole points and the board is built back up
+  // from it (see `fitGrid`): a fractional card made four of them exactly the
+  // inner width, and the fourth column wrapped onto a row of its own.
   const cap = useBoardCap(MAX_BOARD, height, CHROME);
-  const board = Math.max(smallest, Math.min(width, height - CHROME, cap));
-  const card = (board - theme.spacing.sm * 2 - gap * (GRID - 1)) / GRID;
+  const { cell: card, width: board } = fitGrid({
+    width: Math.min(width, cap),
+    height: Math.min(height - CHROME, cap),
+    columns: GRID,
+    gap,
+    padding: theme.spacing.sm,
+    minCell: MIN_TARGET,
+  });
 
   // The cards showing at the start of THIS flip. Two face up is a settled
   // mismatch belonging to the turn that is over, so it counts as nothing - the
@@ -117,7 +124,10 @@ export function MemoryDuelBoard({
         local={local}
         turn={turn}
         nameFor={nameFor}
-        scoreFor={(player) => state.scores[players.indexOf(player)] ?? 0}
+        // Indexed by `state.players`, the order the reducer counts `scores`
+        // in, rather than by the seat list beside it - the same rule the
+        // other scored boards follow, for the same reason.
+        scoreFor={(player) => state.scores[state.players.indexOf(player)] ?? 0}
       />
 
       <View style={{ height: theme.spacing.md }} />

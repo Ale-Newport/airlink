@@ -169,6 +169,7 @@ export function encodeSnapshot(sessionId: string, envelope: StateEnvelope): Uint
     t: Math.round(envelope.elapsedMs),
     n: envelope.version,
     q: { ...envelope.seq },
+    ...(envelope.random !== undefined ? { r: envelope.random } : {}),
   });
 }
 
@@ -192,7 +193,9 @@ export function decodeSnapshot(raw: Uint8Array): { sessionId: string; envelope: 
       }
     }
   }
-  return { sessionId, envelope: { state: map.v, seq, version, elapsedMs } };
+  const random =
+    typeof map.r === 'number' && Number.isInteger(map.r) && map.r >= 0 && map.r <= 0xffffffff ? map.r : undefined;
+  return { sessionId, envelope: { state: map.v, seq, version, elapsedMs, ...(random !== undefined ? { random } : {}) } };
 }
 
 /** Every game message type, so the room can ignore chat and file traffic cheaply. */
@@ -223,6 +226,20 @@ export const GAME_MESSAGE_TYPES: readonly number[] = [
 export function trySend(session: PeerSession, messageType: number, value: CborValue): boolean {
   try {
     session.sendReliable(messageType, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reliable, ordered send of raw bytes. A turn-based host's board goes this way:
+ * it is the correction for two moves that crossed, and a correction that can be
+ * lost - or overtake the move before it - is not one.
+ */
+export function trySendRaw(session: PeerSession, messageType: number, payload: Uint8Array): boolean {
+  try {
+    session.sendReliableRaw(messageType, payload);
     return true;
   } catch {
     return false;

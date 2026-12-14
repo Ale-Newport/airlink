@@ -9,6 +9,15 @@
  * Stored as space-separated runs rather than a JSON array purely for size: it
  * is the same data with a fraction of the punctuation, and it parses once at
  * module load into a sorted array that `isWord` searches by bisection.
+ *
+ * The list holds BASE forms. A player who traces "cats" or types "walked" is
+ * playing a word, and refusing it because only "cat" and "walk" are written
+ * down reads as the game being wrong about English. So `isWord` also accepts
+ * the regular inflections of every listed word - see `inflections` - plus a
+ * short table of common irregular forms ("ran", "mice"). Both are pure string
+ * functions of data that ships in the binary, so two phones always agree on
+ * every word; but they ARE part of the rules, which is why changing either one
+ * means bumping the protocolVersion of every game that calls `isWord`.
  */
 
 const PACKED: readonly string[] = [
@@ -259,17 +268,172 @@ export const DICTIONARY: readonly string[] = PACKED.join(' ').split(' ');
 export const MIN_WORD_LENGTH = 3;
 export const MAX_WORD_LENGTH = 8;
 
-/** True if `word` (lowercase) is in the dictionary. O(log n), no allocation. */
-export function isWord(word: string): boolean {
-  if (word.length < MIN_WORD_LENGTH || word.length > MAX_WORD_LENGTH) return false;
+/** True if `word` is one of the listed base forms. O(log n), no allocation. */
+function listed(word: string): boolean {
+  return bisect(DICTIONARY, word);
+}
+
+function bisect(sorted: readonly string[], word: string): boolean {
   let low = 0;
-  let high = DICTIONARY.length - 1;
+  let high = sorted.length - 1;
   while (low <= high) {
     const mid = (low + high) >> 1;
-    const candidate = DICTIONARY[mid] as string;
+    const candidate = sorted[mid] as string;
     if (candidate === word) return true;
     if (candidate < word) low = mid + 1;
     else high = mid - 1;
   }
   return false;
+}
+
+/**
+ * Common irregular forms: past tenses and participles, and plurals that do not
+ * take an "s". Only what `inflections` cannot produce and the list does not
+ * already hold - "went", "came" and "feet" are base entries above. Kept short
+ * and ordinary on purpose: this is the forms a player reaches for without
+ * thinking, not a grammar.
+ *
+ * Sorted at load with the default comparison, which orders plain ASCII by code
+ * unit identically on every engine, so the bisection below finds the same
+ * words on both phones.
+ */
+const IRREGULAR: readonly string[] = [
+  'arisen beaten begot bent bitten bled blown borne bred brought burnt clung crept dealt did does',
+  'dreamt driven drunk dwelt eaten fallen fell flung forbade forgave forgot frozen goes grown heard',
+  'hidden knelt lain leapt lent lit mistook ran rang ridden risen rose sang sat shaken shed shone shot',
+  'shown shrank shut slain slid slung sought spat spilt spoken stank stolen strewn strode stung sung',
+  'sunk sworn swum swung taken threw thrown torn trod undid was were wept woken won worn wove woven',
+  'written wrung calves children elves geese halves knives leaves lice lives loaves mice oxen selves',
+  'sheaves shelves thieves wives wolves women',
+]
+  .join(' ')
+  .split(' ')
+  .sort();
+
+const VOWELS = 'aeiou';
+
+function isVowel(letter: string | undefined): boolean {
+  return letter !== undefined && VOWELS.includes(letter);
+}
+
+/** Vowel groups, with "y" counted as a vowel: a fair stand-in for syllables. */
+function syllables(word: string): number {
+  let count = 0;
+  let inGroup = false;
+  for (const letter of word) {
+    const vowel = isVowel(letter) || letter === 'y';
+    if (vowel && !inGroup) count += 1;
+    inGroup = vowel;
+  }
+  return count;
+}
+
+/**
+ * Consonant, single vowel, consonant at the end - the shape whose last letter
+ * doubles before "-ed" and "-ing": stop, stopped, stopping. W, X and Y never
+ * double ("row", "fix", "play"), and "qu" is a consonant sound, so "quit" counts.
+ */
+function doublesFinal(base: string): boolean {
+  const n = base.length;
+  const last = base[n - 1];
+  if (n < 3 || last === undefined || isVowel(last) || 'wxy'.includes(last)) return false;
+  if (!isVowel(base[n - 2])) return false;
+  const before = base[n - 3];
+  return !isVowel(before) || (before === 'u' && base[n - 4] === 'q');
+}
+
+/**
+ * Every regular inflection of a base word: the plural or third person (-s,
+ * -es, -ies), the past (-ed, -d, -ied) and the present participle (-ing),
+ * spelled by the ordinary rules - "bake" to "baked" and "baking", "cry" to
+ * "cries" and "cried", "stop" to "stopped", "die" to "dying".
+ *
+ * Where English is genuinely inconsistent the rule accepts both spellings
+ * rather than pick one and refuse the other: a word ending consonant-o takes
+ * "-s" or "-es" ("pianos", "echoes"), and a longer word ending consonant-vowel-
+ * consonant may or may not double ("visited", "admitted"). A one-syllable word
+ * always doubles.
+ *
+ * The list does not say which words are verbs, so a noun is inflected like one
+ * and "catted" is accepted along with "cats". That is the price of a list with
+ * no grammar in it, and the cheaper mistake by far: a game that refuses
+ * "walked" is wrong in front of everyone, while one that allows "catted" is
+ * merely generous to whoever tried it. Forms longer than MAX_WORD_LENGTH are
+ * dropped, because no game here could play them anyway.
+ */
+export function inflections(base: string): string[] {
+  const out: string[] = [];
+  const n = base.length;
+  const last = base[n - 1];
+  const consonantY = last === 'y' && !isVowel(base[n - 2]);
+  const doubled = doublesFinal(base);
+  const plainToo = !doubled || syllables(base) > 1;
+
+  if (consonantY) out.push(`${base.slice(0, -1)}ies`);
+  else if (/(s|x|z|ch|sh)$/.test(base)) out.push(`${base}es`);
+  else {
+    out.push(`${base}s`);
+    if (last === 'o' && !isVowel(base[n - 2])) out.push(`${base}es`);
+  }
+
+  if (last === 'e') out.push(`${base}d`);
+  else if (consonantY) out.push(`${base.slice(0, -1)}ied`);
+  else {
+    if (doubled) out.push(`${base}${last}ed`);
+    if (plainToo) out.push(`${base}ed`);
+  }
+
+  if (base.endsWith('ie')) out.push(`${base.slice(0, -2)}ying`);
+  else if (last === 'e' && !/(ee|oe|ye)$/.test(base)) out.push(`${base.slice(0, -1)}ing`);
+  else {
+    if (doubled) out.push(`${base}${last}ing`);
+    if (plainToo) out.push(`${base}ing`);
+  }
+
+  return out.filter((form) => form.length <= MAX_WORD_LENGTH);
+}
+
+/**
+ * True if `word` (lowercase) is a word: listed, a regular inflection of a
+ * listed word, or one of the irregular forms.
+ *
+ * The inflection check runs backwards only to FIND candidate bases - strip a
+ * suffix, perhaps restore an "e", "y" or "ie" - and then asks `inflections`
+ * whether that base really produces this word. So the forward rules above are
+ * the single definition of what is accepted, and the reverse search can be as
+ * generous as it likes without accepting anything they would not.
+ */
+export function isWord(word: string): boolean {
+  if (word.length < MIN_WORD_LENGTH || word.length > MAX_WORD_LENGTH) return false;
+  if (listed(word) || bisect(IRREGULAR, word)) return true;
+  const stem3 = word.slice(0, -3);
+  const candidates = [
+    word.slice(0, -1),
+    word.slice(0, -2),
+    stem3,
+    word.slice(0, -4),
+    `${stem3}y`,
+    `${stem3}e`,
+    `${word.slice(0, -4)}ie`,
+  ];
+  for (const base of candidates) {
+    if (base.length >= MIN_WORD_LENGTH && listed(base) && inflections(base).includes(word)) return true;
+  }
+  return false;
+}
+
+let formsCache: readonly string[] | null = null;
+
+/**
+ * Every word `isWord` accepts, base forms first. Built on first use and kept:
+ * Word Duel needs it to know which letter sequences can still grow into a word
+ * when it lists what a grid contained, and a cold start should not pay for that.
+ */
+export function everyWordForm(): readonly string[] {
+  if (formsCache) return formsCache;
+  const forms = new Set<string>(DICTIONARY);
+  for (const base of DICTIONARY) for (const form of inflections(base)) forms.add(form);
+  for (const form of IRREGULAR) forms.add(form);
+  formsCache = [...forms];
+  return formsCache;
 }

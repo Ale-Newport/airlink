@@ -7,6 +7,44 @@ marketing version.
 
 ## [Unreleased]
 
+### Fixed — games, game invitations and Bluetooth transfers (build 12)
+
+- **Two phones always end on one board.** Moves made within one radio trip of
+  each other (a guess crossing "End round", both finishing the slide race, an
+  answer crossing "Next") used to leave each phone with its own result; the
+  host's order now settles it. Darts and Reaction stay in step after a resync,
+  realtime matches now end on the guest too, and a host correction can no
+  longer be overtaken by an older board.
+- **Invitations and rematches**: a cancelled or expired invitation leaves the
+  other phone; both tapping Rematch (or opening the same game for each other)
+  ends in one game; a double tap asks once; the sheet no longer doubles the
+  room's own banner; leaving is recorded as over on both phones; a resumed game
+  asks the other player back; a reconnect no longer restarts or un-finishes a
+  game; realtime games are no longer offered as resumable.
+- **Simultaneous games** (quizzes, Rock Paper Scissors, placing a fleet…) no
+  longer say "their turn" while both can answer.
+- **Per game**: Chess is no longer drawn upside down, counts promotions
+  correctly and spots threefold repetition after a double pawn push; Reversi,
+  Memory Duel and Tic-Tac-Toe no longer wrap a column; Dots & Boxes takes every
+  tap; Four in a Row ends a draw properly; Fleet Hunt fits the screen, scores
+  ships sunk and fires at the square tapped; Draw & Guess has a round clock,
+  shows the last word, keeps the guess field above the keyboard and draws long
+  strokes; Sliding Puzzle freezes only the player out of moves; Word Duel drags
+  work and accept plurals and past tenses; Word Chain no longer ends on an
+  unanswerable letter and keeps the keyboard up; Code Breaker hides the
+  opponent's colours until the end; Quick Math never repeats a problem; Paddle
+  Rally and Air Hockey are smoother, draw your own paddle without delay and fit
+  small phones; Pool animates the right shot; Reaction times the touch, not the
+  lift; Tap Race stops counting at 20 seconds. Boards fit iPhone SE and large
+  text.
+- **Faster files and voice notes over Bluetooth only**: about three times
+  faster on a plain Bluetooth link (a 30-second voice note in about 3 s instead
+  of 9 s in the model), chat messages no longer queue behind a file, and saving
+  a received file no longer copies it piece by piece. Compatible with build 11.
+- Chess, Paddle Rally, Air Hockey, Quick Math, Geography Duel, Sliding Puzzle,
+  Word Chain and Word Duel changed their rules or encoding: build 11 and build
+  12 will not offer those games to each other.
+
 ### Added — App Review 1.2 and 4.7.4 (build 11)
 
 - **Terms of Use and Community Guidelines** accepted in onboarding (unticked box)

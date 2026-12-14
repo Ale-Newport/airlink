@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect } from 'react';
 import { Modal, View } from 'react-native';
-import { useNavigation, type NavigationProp } from '@react-navigation/native';
+import { StackActions, useNavigation, type NavigationProp } from '@react-navigation/native';
 import { strings } from '@airlink/config';
 import { Avatar, Button, Gap, Label, Row, useTheme, SHEET_WIDTH } from '../../ui/index.js';
 import type { RootStackParams } from '../../navigation/routes.js';
-import { useInviteCentre, useNextInvite, type GameInviteRecord } from './inviteCentre.js';
+import { useGameInvites, useInviteCentre, type GameInviteRecord } from './inviteCentre.js';
 import { useOptionalClient } from './useOptionalClient.js';
+import { useOpenRooms } from './openRooms.js';
 
 /**
  * "Alejandro wants to play Chess."
@@ -31,7 +32,21 @@ export function GameInviteHost(): React.JSX.Element | null {
   const navigation = useNavigation<NavigationProp<RootStackParams>>();
   const client = useOptionalClient();
   const centre = useInviteCentre();
-  const invite = useNextInvite();
+  const rooms = useOpenRooms(client);
+  const invites = useGameInvites();
+  /*
+   * The oldest question still worth asking - and not one the open room is
+   * already asking in its own words. A rematch, or the same game opened by
+   * both players at once, used to be offered twice: as the room's banner and,
+   * over it, as this sheet. Answering one left the other on screen.
+   */
+  const invite =
+    invites.find(
+      (record) =>
+        record.expiresAt > Date.now() &&
+        !rooms?.has(record.sessionId) &&
+        !rooms?.withPeer({ peerKey: record.peerKey, peerId: record.peerId }, record.gameId),
+    ) ?? null;
 
   /**
    * A rematch accepted inside the room is already open, so its invitation is
@@ -52,14 +67,19 @@ export function GameInviteHost(): React.JSX.Element | null {
   const accept = useCallback(
     (record: GameInviteRecord) => {
       if (!centre?.accept(record.inviteId)) return;
-      navigation.navigate('GameRoom', {
+      const params = {
         peerKey: record.peerKey,
         gameId: record.gameId,
         gameSessionId: record.sessionId,
         isHost: record.isHost,
-      });
+      };
+      // Over another game, the new one REPLACES it. `navigate` reused the open
+      // room's screen with new parameters, so the game being left was never
+      // told it had been left, and the new one inherited its banner.
+      if (rooms && rooms.size > 0) navigation.dispatch(StackActions.replace('GameRoom', params));
+      else navigation.navigate('GameRoom', params);
     },
-    [centre, navigation],
+    [centre, navigation, rooms],
   );
 
   const decline = useCallback(

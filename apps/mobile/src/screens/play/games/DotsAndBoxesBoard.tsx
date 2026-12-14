@@ -35,15 +35,30 @@ import { DAB_BOXES, DAB_DOTS, DabOrientation, type DotsAndBoxesState } from '../
  *   A press with no coordinates - a screen reader activating a button - falls
  *   back to that button's own line, which is exactly what it asked for.
  *
+ *   That only holds if every rectangle under the finger is willing to take the
+ *   touch, and for a while two things quietly broke it. A drawn line's
+ *   rectangle was DISABLED, and a disabled Pressable does not pass a touch to
+ *   the sibling underneath it - it declines it, and the touch goes up to the
+ *   board, which ignores it. So a rectangle of an already-drawn line, lying on
+ *   top near a dot, swallowed every press meant for the open line next to it,
+ *   and the board looked as if it had missed the tap. And the line drawn inside
+ *   each rectangle was a real view: a touch reports its position relative to
+ *   the view it LANDS on, so a finger coming down on the line measured itself
+ *   inside that thin strip, `nearestEdge` was handed coordinates from the wrong
+ *   frame, and the press resolved to some other line or to none. Now every
+ *   rectangle takes touches whenever the board is ours to play - a drawn line
+ *   included, since the nearest line is still worked out and the reducer
+ *   refuses a line that is already down - and the drawing inside it takes none.
+ *
  *   THE EXTRA GO. Closing a box scores it and the same player draws again.
  *   That single rule is the whole game, and a player who misses it reads the
  *   unchanged turn indicator as a stuck screen, so it is said twice: as a
  *   caption on the player who keeps the move, and as a sentence under the
  *   board naming who closed what.
  *
- * Whether a line may be drawn is never decided here. The board disables lines
- * that are already down and, when it is not this device's turn, all of them -
- * courtesies, not rules - and everything else is asked of the reducer.
+ * Whether a line may be drawn is never decided here. When it is not this
+ * device's turn every line is disabled - a courtesy, not a rule - and
+ * everything else, a line already down included, is asked of the reducer.
  */
 
 /** Past this the dots are just far apart, and the board stops looking like one. */
@@ -276,7 +291,10 @@ export function DotsAndBoxesBoard({
               lastEdge !== null &&
               lastEdge.orientation === target.orientation &&
               lastEdge.index === target.index;
-            const playable = live && myTurn && !down;
+            const interactive = live && myTurn;
+            // What a screen reader is told, not what the finger may do: see the
+            // header for why a drawn line's rectangle still takes touches.
+            const playable = interactive && !down;
             const thickness = down ? (isLast ? drawnLine + 1 : drawnLine) : faintLine;
             const horizontal = target.orientation === DabOrientation.HORIZONTAL;
 
@@ -292,7 +310,7 @@ export function DotsAndBoxesBoard({
                   .filter((part): part is string => part !== null)
                   .join(', ')}
                 accessibilityState={{ disabled: !playable }}
-                disabled={!playable}
+                disabled={!interactive}
                 // Once a rectangle has the touch it keeps it. Nothing above this
                 // board scrolls today, so there is nobody to hand it to - but a
                 // press that resolves to the nearest line has to live long
@@ -346,6 +364,9 @@ export function DotsAndBoxesBoard({
                 }}
               >
                 <View
+                  // Never the target of a touch, so the press is measured in
+                  // the rectangle's frame and not the line's. See the header.
+                  pointerEvents="none"
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                   style={{

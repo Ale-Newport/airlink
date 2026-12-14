@@ -85,6 +85,12 @@ write faster than the stack can drain: honour `canSendWriteWithoutResponse` and
 operations on Android — the stack allows exactly one outstanding operation per
 connection.
 
+On iOS a central sends reliable datagrams as write commands, not write
+requests, whenever the peer's RX characteristic accepts them (every AirLink
+build's does). A request costs an ATT round trip per datagram; a command, like a
+notification in the other direction, is lost only with the connection, which
+the session's reliability layer already covers.
+
 ### Local network — Bonjour / NSD + TCP
 
 The cross-platform high-bandwidth path. iOS publishes with `NWListener` and

@@ -19,11 +19,18 @@
  *   reducer can count deterministically is words. Thirty is roughly fifteen
  *   turns each, which is long enough for the chain to get genuinely hard.
  *
- *   DEAD-END LETTERS ARE NOT SPECIAL-CASED. The bundled dictionary contains
- *   seventeen words ending in "x" and not one word beginning with it, so
- *   playing "apex" hands your opponent a position with no legal reply and they
- *   must pass. That is a real tactic, not a bug, and inventing an exemption for
- *   it would only make the rules harder to explain than to play.
+ *   A DEAD-END LETTER IS SKIPPED. The bundled dictionary has seventeen words
+ *   ending in "x" and not one beginning with it, so when the next word simply
+ *   had to start with the last letter, "apex" handed the opponent a position
+ *   with no legal reply: they had to pass, and passing loses. One word, played
+ *   on any turn, won the game outright - which is not a tactic, it is a hole,
+ *   and the first player to find it never loses again. So the chain carries on
+ *   from the LAST letter of the word that starts at least MIN_STARTERS listed
+ *   words: "apex" asks for "e", "box" for "o". The screen shows which letter
+ *   that is, and on the word itself, so nobody has to know the rule to follow
+ *   it. Only "x" falls below the bar today; "z" starts eleven words, more than
+ *   the seven that end in it, so it can always be answered however often it
+ *   is forced and stays a fair, if nasty, demand.
  *
  * Case is settled in decodeAction, the single gate every action passes through:
  * the runtime deliberately routes a LOCAL move through encodeAction ->
@@ -60,6 +67,41 @@ import { DICTIONARY, MAX_WORD_LENGTH, MIN_WORD_LENGTH, isWord } from './wordList
 /** Words after which the chain is declared a draw. See the header. */
 export const WORD_LIMIT = 30;
 
+/**
+ * A letter must begin at least this many listed words to be asked for. See the
+ * header: below it the letter is skipped and the chain carries on from the one
+ * before it.
+ */
+export const MIN_STARTERS = 10;
+
+let starterCounts: Map<string, number> | null = null;
+
+/** How many listed words begin with `letter`. Counted once, from the list itself. */
+function startersOf(letter: string): number {
+  if (!starterCounts) {
+    const counts = new Map<string, number>();
+    for (const word of DICTIONARY) counts.set(word[0] as string, (counts.get(word[0] as string) ?? 0) + 1);
+    starterCounts = counts;
+  }
+  return starterCounts.get(letter) ?? 0;
+}
+
+/**
+ * Where in `word` the next word's first letter comes from: the last position
+ * whose letter starts enough words to answer. A word with no such letter at all
+ * cannot be in the dictionary, but would fall back on its own last letter, which
+ * is what the rule was before dead ends were skipped.
+ *
+ * Exported so the screen can mark that letter on the word itself; computing it
+ * twice is how two devices come to disagree.
+ */
+export function chainLetterIndex(word: string): number {
+  for (let i = word.length - 1; i >= 0; i--) {
+    if (startersOf(word[i] as string) >= MIN_STARTERS) return i;
+  }
+  return word.length - 1;
+}
+
 export interface WordChainState {
   readonly players: readonly PlayerId[];
   /** The chain so far, lowercase, oldest first. Bounded by WORD_LIMIT. */
@@ -89,7 +131,7 @@ export type WordChainAction = WordChainPlayAction | WordChainPassAction;
 export function requiredLetter(state: WordChainState): string | null {
   const last = state.words[state.words.length - 1];
   if (last === undefined || last.length === 0) return null;
-  return last[last.length - 1] as string;
+  return last[chainLetterIndex(last)] as string;
 }
 
 /**
@@ -139,7 +181,11 @@ export function findPlayableWord(state: WordChainState, random: GameRandom): str
 export const wordChain: GameDefinition<WordChainState, WordChainAction> = {
   id: 'word-chain',
   name: 'Word Chain',
-  protocolVersion: 1,
+  /*
+   * 2: dead-end letters are skipped, and the dictionary accepts inflections.
+   * Either would let one build accept a word the other refuses.
+   */
+  protocolVersion: 2,
   mode: GameMode.TURN_BASED,
   minPlayers: 2,
   /*
@@ -268,7 +314,7 @@ export const wordChain: GameDefinition<WordChainState, WordChainAction> = {
       const word = words[i] as string;
       if (words.indexOf(word) !== i) throw new GameDecodeError(`wordChain: words[${i}] is already in the chain`);
       const previous = words[i - 1];
-      if (previous !== undefined && word[0] !== previous[previous.length - 1]) {
+      if (previous !== undefined && word[0] !== previous[chainLetterIndex(previous)]) {
         throw new GameDecodeError(`wordChain: words[${i}] does not follow "${previous}"`);
       }
     }

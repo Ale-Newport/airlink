@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { WORD_LIMIT, findPlayableWord, requiredLetter, wordChain } from '../src/games/wordChain.js';
+import {
+  MIN_STARTERS,
+  WORD_LIMIT,
+  chainLetterIndex,
+  findPlayableWord,
+  requiredLetter,
+  wordChain,
+} from '../src/games/wordChain.js';
+import { DICTIONARY } from '../src/games/wordList.js';
 import { GameSession } from '../src/runtime.js';
 import { runConformance } from '../src/conformance.js';
 import { GameStatusKind, SeededGameRandom, createContext, type GameRandom } from '../src/engine.js';
@@ -160,20 +168,52 @@ describe('word chain rules', () => {
     expect(wordChain.validateAction(a.currentState, pass, ctx).ok).toBe(false);
   });
 
-  it('finds nothing to play after a word ending in a dead-end letter', () => {
-    const dead = { players: ['a', 'b'] as const, words: ['apex'], turnIndex: 1, loser: null };
-    expect(requiredLetter(dead)).toBe('x');
-    expect(findPlayableWord(dead, greedy)).toBeNull();
+  it('skips a dead-end letter and asks for the last letter that can be answered', () => {
+    // Nothing in the dictionary starts with "x", so "apex" used to leave the
+    // opponent no legal reply: they had to pass, and a pass loses. One word won
+    // the game outright. The chain now carries on from the "e".
+    const after = (word: string) => ({ players: ['a', 'b'] as const, words: [word], turnIndex: 1, loser: null });
+    expect(chainLetterIndex('apex')).toBe(2);
+    expect(requiredLetter(after('apex'))).toBe('e');
+    expect(requiredLetter(after('box'))).toBe('o');
+    // An ordinary last letter is still the one asked for, "z" included: it
+    // starts more words than end in it, so it can always be answered.
+    expect(requiredLetter(after('table'))).toBe('e');
+    expect(requiredLetter(after('waltz'))).toBe('z');
+    expect(findPlayableWord(after('apex'), greedy)).not.toBeNull();
   });
 
-  it('makes a dead-end word a winning tactic rather than a stuck game', () => {
+  it('leaves no word that wins outright by stranding the opponent', () => {
+    for (const word of DICTIONARY) {
+      const state = { players: ['a', 'b'] as const, words: [word], turnIndex: 1, loser: null };
+      const letter = requiredLetter(state) as string;
+      expect(DICTIONARY.filter((w) => w.startsWith(letter)).length).toBeGreaterThanOrEqual(MIN_STARTERS);
+      expect(findPlayableWord(state, greedy)).not.toBeNull();
+    }
+  });
+
+  it('plays on after a word ending in "x" instead of ending the game', () => {
     const { a, move } = table();
     expect(move('a', 'play', { word: 'apex' }).accepted).toBe(true);
-    // b is not stuck in the sense of being unable to act: passing is the move,
-    // and it costs them the game. That is the whole point of the rule.
-    expect(findPlayableWord(a.currentState, greedy)).toBeNull();
-    expect(move('b', 'pass').accepted).toBe(true);
-    expect(a.status.kind === GameStatusKind.WON && a.status.winners).toEqual(['a']);
+    expect(move('b', 'play', { word: 'apple' }).accepted).toBe(false);
+    expect(move('b', 'play', { word: 'eager' }).accepted).toBe(true);
+    expect(a.status.kind).toBe(GameStatusKind.IN_PROGRESS);
+    expect(a.currentState.words).toEqual(['apex', 'eager']);
+  });
+
+  it('accepts an inflected word, and carries the chain on from its own last letter', () => {
+    const { a, move } = table();
+    expect(move('a', 'play', { word: 'walked' }).accepted).toBe(true);
+    expect(requiredLetter(a.currentState)).toBe('d');
+    expect(move('b', 'play', { word: 'dogs' }).accepted).toBe(true);
+    expect(move('a', 'play', { word: 'sang' }).accepted).toBe(true);
+  });
+
+  it('checks a snapshot\'s chain against the same letter rule', () => {
+    const good = wordChain.encodeState({ players: ['a', 'b'], words: ['apex', 'eager'], turnIndex: 0, loser: null });
+    expect(wordChain.decodeState(good).words).toEqual(['apex', 'eager']);
+    const bad = { ...(good as Record<string, unknown>), w: ['apex', 'apple'] };
+    expect(() => wordChain.decodeState(bad as never)).toThrow();
   });
 
   it('rejects a duplicate action rather than applying it twice', () => {

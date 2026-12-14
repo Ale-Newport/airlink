@@ -19,6 +19,7 @@ import { bytesEqual } from '../src/util/bytes.js';
 import type { Link } from '../src/transport/types.js';
 import { ChunkBitmap } from '../src/files/bitmap.js';
 import {
+  MAX_FRAGMENTED_MESSAGE_BYTES,
   chooseChunkSize,
   chooseRunLength,
   chunkDigest,
@@ -211,6 +212,45 @@ async function runUntil(clock: VirtualClock, done: () => boolean, budgetMs: numb
   return done();
 }
 
+/**
+ * `runUntil` for measuring time rather than reaching an outcome: virtual time
+ * moves a millisecond at a time and every pending callback runs in between, so
+ * the clock reads what the transfer cost and not how deep its promise chains
+ * happen to be.
+ */
+async function timeUntil(clock: VirtualClock, done: () => boolean, budgetMs: number): Promise<number | null> {
+  const start = clock.now();
+  while (clock.now() - start < budgetMs) {
+    if (done()) return clock.now() - start;
+    clock.advance(1);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  return done() ? clock.now() - start : null;
+}
+
+/**
+ * Make a link take its sends the way a native one does: in order, and each
+ * only once the radio has finished the datagram before it.
+ */
+function paceLikeARadio(link: Link, clock: VirtualClock, bytesPerSecond: number): void {
+  const send = link.send.bind(link);
+  let queue: Promise<void> = Promise.resolve();
+  let previousMs = 0;
+  (link as { send: Link['send'] }).send = (bytes, mode) => {
+    const wait = previousMs;
+    previousMs = (bytes.length / bytesPerSecond) * 1000;
+    const taken = queue.then(async () => {
+      if (wait > 0) await new Promise<void>((resolve) => clock.setTimeout(resolve, wait));
+      await send(bytes, mode);
+    });
+    queue = taken.then(
+      () => undefined,
+      () => undefined,
+    );
+    return taken;
+  };
+}
+
 function pattern(size: number, salt = 0): Uint8Array {
   const out = new Uint8Array(size);
   for (let i = 0; i < size; i++) out[i] = (i * 31 + (i >> 8) * 17 + salt) & 0xff;
@@ -372,6 +412,18 @@ describe('chunk sizing', () => {
     expect(size).toBe(16 * 1024);
   });
 
+  it('keeps a small grid on Bluetooth even while the L2CAP fast path offers 64 KB datagrams', () => {
+    // The fast path can close mid-transfer and leave the transfer on 180-byte
+    // GATT writes, where a chunk cut to one 64 KB datagram would be the
+    // smallest thing the sender could ever send again.
+    const l2cap = { ...bleInput, isHighBandwidth: false, datagramBytes: 64 * 1024 };
+    const size = chooseChunkSize(l2cap);
+    expect(size).toBe(1024);
+    // ...and a full run of it still fills the datagram.
+    expect(chooseRunLength(size, 256 * 1024, 64 * 1024, 13)).toBeGreaterThanOrEqual(63);
+    expect(chooseChunkSize({ ...l2cap, datagramBytes: 182 })).toBe(FILE_LIMITS.minChunkBytes);
+  });
+
   it('grows the grid so the resume bitmap can never exceed the limit', () => {
     const size = chooseChunkSize({ ...bleInput, fileBytes: 256 * 1024 * 1024 });
     expect(totalChunksFor(256 * 1024 * 1024, size)).toBeLessThanOrEqual(FILE_LIMITS.maxChunks);
@@ -387,6 +439,17 @@ describe('chunk sizing', () => {
     expect(wifi * grid + chunkHeaderBytes(13)).toBeLessThanOrEqual(16 * 1024 - 72);
     // A message never grows past the payload budget either.
     expect(chooseRunLength(grid, 1024, 64 * 1024, 13)).toBe(3);
+  });
+
+  it('lets a message span several Bluetooth datagrams once the sender allows it', () => {
+    const grid = 256;
+    expect(chooseRunLength(grid, 65536, 182, 13, MAX_FRAGMENTED_MESSAGE_BYTES)).toBe(
+      MAX_FRAGMENTED_MESSAGE_BYTES / grid,
+    );
+    // Large datagrams already carry more than the allowance on their own.
+    expect(chooseRunLength(grid, 65536, 64 * 1024, 13, MAX_FRAGMENTED_MESSAGE_BYTES)).toBe(64);
+    // And the payload budget still wins.
+    expect(chooseRunLength(grid, 1024, 182, 13, MAX_FRAGMENTED_MESSAGE_BYTES)).toBe(3);
   });
 
   it('computes run byte lengths that stop at the end of the file', () => {
@@ -753,6 +816,63 @@ describe('OutgoingTransfer in isolation', () => {
     expect(transfer.state).toBe(TransferState.TRANSFERRING);
   });
 
+  it('grows a message past one Bluetooth datagram while nothing is lost, and shrinks it the moment something is', async () => {
+    const contents = pattern(256 * 2000);
+    const offer = await makeOffer(contents, 256);
+    const { wire: base, chunks } = stubWire(182);
+    let losses = 0;
+    const wire: TransferWire = {
+      sendControl: base.sendControl,
+      sendChunk: base.sendChunk,
+      payloadBudget: base.payloadBudget,
+      datagramBytes: base.datagramBytes,
+      get retransmissions() {
+        return losses;
+      },
+    };
+    const transfer = new OutgoingTransfer(offer, new MemoryFileStore(contents), wire, new VirtualClock(), NOOP_LISTENER);
+
+    /** Acknowledge everything sent so far; returns the run length of what goes out next. */
+    const ackAll = async (): Promise<number> => {
+      const sent = chunks.map((c) => decodeFileChunk(c));
+      const prefix = Math.max(...sent.map((c) => c.index + c.run));
+      chunks.length = 0;
+      transfer.handleAck({ transferId: 'T1', prefix, bitmap: new Uint8Array(0), missing: [], window: 16 });
+      await settleWindow();
+      return Math.max(...chunks.map((c) => decodeFileChunk(c).run));
+    };
+
+    transfer.handleAccept(16);
+    await settleWindow();
+    // Nothing is known about the link yet: one datagram per message.
+    expect(chunks.map((c) => decodeFileChunk(c).run)).toEqual(new Array(12).fill(1));
+
+    const runs: number[] = [];
+    for (let i = 0; i < 5; i++) runs.push(await ackAll());
+    expect(runs[0]).toBeGreaterThan(1);
+    expect(runs.at(-1)).toBe(MAX_FRAGMENTED_MESSAGE_BYTES / 256);
+
+    // The layer below had to resend something: back to single datagrams.
+    losses++;
+    expect(await ackAll()).toBe(1);
+  });
+
+  it('keeps every message inside one datagram when nothing reports losses', async () => {
+    const contents = pattern(256 * 200);
+    const offer = await makeOffer(contents, 256);
+    const { wire, chunks } = stubWire(182);
+    const transfer = new OutgoingTransfer(offer, new MemoryFileStore(contents), wire, new VirtualClock(), NOOP_LISTENER);
+    transfer.handleAccept(16);
+    for (let i = 0; i < 4; i++) {
+      await settleWindow();
+      const sent = chunks.map((c) => decodeFileChunk(c));
+      expect(Math.max(...sent.map((c) => c.run))).toBe(1);
+      const prefix = Math.max(...sent.map((c) => c.index + c.run));
+      chunks.length = 0;
+      transfer.handleAck({ transferId: 'T1', prefix, bitmap: new Uint8Array(0), missing: [], window: 16 });
+    }
+  });
+
   it('adopts the peer view of the world when a resume does parse', async () => {
     const contents = pattern(256 * 16);
     const offer = await makeOffer(contents, 256);
@@ -804,6 +924,29 @@ describe('file transfer end to end', () => {
     expect(protoA.activeTransfers).toHaveLength(0);
     expect(protoB.activeTransfers).toHaveLength(0);
   }, 120_000);
+
+  it('moves a voice note over a clean Bluetooth link at most of the radio rate', async () => {
+    // Thirty seconds of the recorder's 24 kbit/s AAC.
+    const contents = pattern(92_000, 3);
+    const ctx = await connectPair({ conditions: BLE_LIKE_CONDITIONS, preTrusted: true });
+    paceLikeARadio(ctx.linkA, ctx.clock, BLE_LIKE_CONDITIONS.bandwidthBytesPerSecond);
+    paceLikeARadio(ctx.linkB, ctx.clock, BLE_LIKE_CONDITIONS.bandwidthBytesPerSecond);
+    const protoA = new FileTransferProtocol(ctx.sessionA, { clock: ctx.clock, random: new SeededRandom(7) });
+    const protoB = new FileTransferProtocol(ctx.sessionB, { clock: ctx.clock, random: new SeededRandom(8) });
+    const sink = new MemoryFileStore(contents.length);
+    protoB.events.on('offer', ({ offer }) => protoB.accept(offer.transferId, sink));
+    const doneB = collectCompletions(protoB);
+
+    void protoA.offer({ filename: 'voice.m4a', fileBytes: contents.length, store: new MemoryFileStore(contents) });
+    const ms = await timeUntil(ctx.clock, () => doneB.length > 0, 60_000);
+
+    expect(ms).not.toBeNull();
+    expect(bytesEqual(sink.bytes, contents)).toBe(true);
+    // 40 KB/s of radio. One GATT datagram per chunk message - a third of it
+    // framing, and a dozen 256-byte messages in flight - managed under 15 KB/s.
+    expect((contents.length / (ms as number)) * 1000).toBeGreaterThan(0.6 * BLE_LIKE_CONDITIONS.bandwidthBytesPerSecond);
+    expect(ctx.sessionA.bulkRetransmissions).toBe(0);
+  }, 60_000);
 
   it('reports progress with a measured rate and a shrinking ETA', async () => {
     const { ctx, protoA, protoB } = await connectFilePair({ conditions: BLE_LIKE_CONDITIONS });
@@ -937,8 +1080,8 @@ describe('file transfer end to end', () => {
 
     const bleWrites = sink.writes.length;
     const bleBytes = protoB.progressOf(id)?.transferredBytes ?? 0;
-    // Every write so far has been a single 256-byte grid chunk.
-    expect(Math.max(...sink.writes.map((w) => w.length))).toBe(FILE_LIMITS.minChunkBytes);
+    // On Bluetooth a message is at most a few kilobytes of 256-byte grid chunks.
+    expect(Math.max(...sink.writes.map((w) => w.length))).toBeLessThanOrEqual(MAX_FRAGMENTED_MESSAGE_BYTES);
 
     // A faster transport appears. Same peers, same keys, same transfer.
     ctx.network.setConditions(WIFI_LIKE_CONDITIONS);
@@ -954,7 +1097,7 @@ describe('file transfer end to end', () => {
     expect(offered?.chunkSize).toBe(FILE_LIMITS.minChunkBytes);
     // ...but the transmission unit did: runs of many grid chunks per message.
     const laterWrites = sink.writes.slice(bleWrites);
-    expect(Math.max(...laterWrites.map((w) => w.length))).toBeGreaterThan(FILE_LIMITS.minChunkBytes * 8);
+    expect(Math.max(...laterWrites.map((w) => w.length))).toBeGreaterThan(MAX_FRAGMENTED_MESSAGE_BYTES);
     expect(bleBytes).toBeGreaterThan(0);
   }, 120_000);
 

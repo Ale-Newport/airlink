@@ -11,6 +11,7 @@ import {
   lerpPongState,
   pong,
   pongView,
+  predictPaddleY,
   type PongDir,
   type PongState,
 } from '../src/games/pong.js';
@@ -463,6 +464,13 @@ describe('pong decodes hostile input', () => {
     >;
     expect(() => pong.decodeState(good)).not.toThrow();
 
+    const k = good.k as Uint8Array;
+    /** The packed numbers with some bytes overwritten. Offsets follow PONG_WIRE. */
+    const poke = (at: number, ...bytes: number[]): Record<string, CborValue> => {
+      const copy = new Uint8Array(k);
+      bytes.forEach((byte, i) => (copy[at + i] = byte));
+      return { ...good, k: copy };
+    };
     const bad: CborValue[] = [
       null,
       [],
@@ -470,19 +478,17 @@ describe('pong decodes hostile input', () => {
       { ...good, p: ['only-one'] },
       { ...good, p: ['a', 'b', 'c'] },
       { ...good, p: [1, 2] },
-      { ...good, b: [0, 0, 0] },
-      { ...good, b: [0, 0, 0, 0, 0] },
-      { ...good, b: [1e12, 0, 0, 0] },
-      { ...good, b: [0, 0, 99999, 0] }, // impossible velocity
-      { ...good, b: [0.5, 0, 0, 0] }, // not an integer number of thousandths
-      { ...good, d: [0, 300000, 0, 0] }, // paddle above the field
-      { ...good, d: [300000, 300000, 5, 0] }, // impossible direction
-      { ...good, s: [0, 99] },
-      { ...good, s: [-1, 0] },
-      { ...good, f: 9 },
-      { ...good, v: 2 },
-      { ...good, h: 9999 },
-      { ...good, h: 'lots' },
+      { ...good, k: undefined },
+      { ...good, k: [0, 0, 0, 0] }, // the old array shape is not a byte string
+      { ...good, k: k.slice(0, -1) },
+      { ...good, k: new Uint8Array([...k, 0]) },
+      poke(6, 0xff, 0xff), // impossible velocity
+      poke(10, 0xff, 0xff, 0xff), // paddle below the field
+      poke(16, 36), // directions, phase and server past what they can be
+      poke(17, 64), // a score past the end of the match
+      poke(18, 200), // rallyHits
+      // The protocol-1 map, from a build that did not pack its numbers.
+      { p: good.p, b: [0, 0, 0, 0], d: [300000, 300000, 0, 0], s: [0, 0], f: 0, v: 0, h: 0 },
     ];
     for (const value of bad) expect(() => pong.decodeState(value)).toThrow();
   });
@@ -622,7 +628,13 @@ describe('pong rendering helpers', () => {
     expect(mid.paddles[1].y).toBe(150);
 
     expect(lerpPongState(from, to, -5).ball.x).toBe(100);
-    expect(lerpPongState(from, to, 5).ball.x).toBe(200);
+    // Past 1 it carries the motion on - the interpolator's brief extrapolation
+    // when a snapshot is late - but never off the table.
+    expect(lerpPongState(from, to, 1.5).ball.x).toBe(250);
+    const far = lerpPongState(from, to, 5);
+    expect(far.ball.y).toBe(FIELD_H - BALL_R);
+    expect(far.paddles[0].y).toBe(FIELD_H - PADDLE_H / 2);
+    expect(far.paddles[1].y).toBe(PADDLE_H / 2);
   });
 
   it('never interpolates across a point', () => {
@@ -689,6 +701,73 @@ describe('pong conformance', () => {
       const report = runConformance(pong, hooks(), seed);
       expect(report.failures).toEqual([]);
       expect(report.passed).toBe(true);
+    }
+  });
+});
+
+describe("a guest's own paddle", () => {
+  const FRAME = 1000 / 60;
+  const host = (y: number, dir: PongDir = 0) => ({ y, dir });
+
+  it('moves the moment the thumb does, at the paddle speed, while the host has not heard yet', () => {
+    // The host's paddle still sits where it was: the press is on its way.
+    let y: number | null = null;
+    for (let i = 0; i < 12; i++) y = predictPaddleY(y, host(300), -1, FRAME, true);
+    // Twelve frames at 0.5 units/ms: 100 units, none of it waiting for the host.
+    expect(y).toBeCloseTo(200, 6);
+  });
+
+  it('does not move on a frozen field, as the host paddle does not', () => {
+    expect(predictPaddleY(300, host(300), 1, FRAME, false)).toBe(300);
+  });
+
+  it('leaves a gap the size of the lag alone while still moving', () => {
+    // 120 units behind is about 240 ms of lag at full speed: not a correction.
+    const y = predictPaddleY(200, host(320, -1), -1, FRAME, true);
+    expect(y).toBeCloseTo(200 - 0.5 * FRAME, 6);
+  });
+
+  it('settles onto the host once both have stopped', () => {
+    let y: number | null = 200;
+    for (let i = 0; i < 60; i++) y = predictPaddleY(y, host(230), 0, FRAME, true);
+    expect(y as number).toBeCloseTo(230, 1);
+  });
+
+  it('eases in a gap bigger than lag can explain, and jumps for one far bigger', () => {
+    const eased = predictPaddleY(100, host(300, 1), 1, FRAME, true);
+    expect(eased).toBeGreaterThan(100 + 0.5 * FRAME);
+    expect(eased).toBeLessThan(300);
+    expect(predictPaddleY(60, host(500), 0, FRAME, true)).toBe(500);
+  });
+
+  it('never draws the paddle off the field', () => {
+    let y: number | null = 60;
+    for (let i = 0; i < 30; i++) y = predictPaddleY(y, host(60, -1), -1, FRAME, true);
+    expect(y).toBe(PADDLE_H / 2);
+  });
+});
+
+describe('pong packed snapshot', () => {
+  it('round-trips every combination of directions, phase, server and score', () => {
+    for (const d0 of [-1, 0, 1] as const) {
+      for (const d1 of [-1, 0, 1] as const) {
+        for (const phase of [PongPhase.SERVE, PongPhase.RALLY]) {
+          for (const serveBy of [0, 1] as const) {
+            for (const score of [[0, 0], [WIN_SCORE, 3], [2, WIN_SCORE]] as [number, number][]) {
+              const s: PongState = {
+                ...rally({ ball: { x: -8, y: 592, vx: -0.75, vy: 0.75 }, p0: 48, p1: 552, score, hits: 24 }),
+                phase,
+                serveBy,
+                paddles: [
+                  { y: 48, dir: d0 },
+                  { y: 552, dir: d1 },
+                ],
+              };
+              expect(pong.decodeState(pong.encodeState(s))).toEqual(s);
+            }
+          }
+        }
+      }
     }
   });
 });

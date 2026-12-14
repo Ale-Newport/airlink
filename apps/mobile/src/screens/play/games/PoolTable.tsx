@@ -62,6 +62,13 @@ const TAU = Math.PI * 2;
 const POOL_TICK_MS = 1000 / 60;
 /** A replay that will not settle is cut off rather than run for ever. */
 const MAX_REPLAY_MS = 12_000;
+/**
+ * The player bar, the gaps, the power bar, the status line and the hint: what
+ * the table has to leave room for under it.
+ */
+const TABLE_CHROME = 160;
+/** However short the box, the table is never drawn narrower than this. */
+const MIN_TABLE_WIDTH = 200;
 
 /** Every ball's centre and radius, flattened for Skia's per-key binding. */
 type TableGeometry = Record<string, number>;
@@ -86,14 +93,19 @@ export function PoolTable({
   players,
   nameFor,
   turn,
-  lastAction,
   live,
   disabledReason,
   width,
+  height,
 }: GameRendererProps<PoolState>): React.JSX.Element {
   const theme = useTheme();
 
-  const tableWidth = width;
+  // As wide as the box allows, and no taller than it allows either: a landscape
+  // tablet or a finished game with the result card under it is short before it
+  // is narrow.
+  const tableWidth = Math.round(
+    Math.min(width, Math.max(MIN_TABLE_WIDTH, (height - TABLE_CHROME) * (POOL_TABLE_WIDTH / POOL_TABLE_HEIGHT))),
+  );
   const scale = tableWidth / POOL_TABLE_WIDTH;
   const tableHeight = POOL_TABLE_HEIGHT * scale;
 
@@ -111,24 +123,35 @@ export function PoolTable({
    */
   const before = useRef<PoolState>(state);
   const replayedShots = useRef(state.shots);
+  /** Stops the replay running now, if there is one. */
+  const stopReplay = useRef<(() => void) | null>(null);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
 
   useEffect(() => {
     const authoritative = state;
     const previous = before.current;
     before.current = authoritative;
 
-    // Nothing new: keep the picture in step with the state and stop.
+    // Nothing new. A board can arrive again with nothing changed - a guest
+    // adopts the host's keepalive as a fresh object once a second - and that
+    // must not cut a replay short: the picture is only brought into step when
+    // nothing is rolling.
     if (authoritative.shots === replayedShots.current) {
-      geometry.value = geometryOf(authoritative, scale);
+      if (!stopReplay.current) geometry.value = geometryOf(authoritative, scale);
       return;
     }
     replayedShots.current = authoritative.shots;
+    stopReplay.current?.();
 
-    // The shot to replay comes from the action that produced this state. When
-    // there is none - a resync after a reconnect, a replayed log on resume -
-    // the table snaps, which is the honest picture of a shot this device never
-    // saw taken. Two shots at once means one was missed; the same applies.
-    const shot = authoritative.shots === previous.shots + 1 ? shotOf(lastAction) : null;
+    // The shot to replay is the one the STATE records, never the last action
+    // this device saw: a guest's copy of the host's board can overtake the
+    // host's shot on the link, and replaying the action in hand then drew a
+    // different shot - often this player's own previous one - before snapping
+    // to a table it did not lead to. When the state cannot say - a resync
+    // after a reconnect, a log replayed on resume, two shots at once - the
+    // table snaps, which is the honest picture of a shot this device never saw.
+    const shot = authoritative.shots === previous.shots + 1 ? authoritative.lastShot : null;
     if (!shot) {
       geometry.value = geometryOf(authoritative, scale);
       return;
@@ -137,36 +160,42 @@ export function PoolTable({
     let display = poolBeginShot(previous, shot.angle, shot.power);
     let frame = 0;
     let elapsed = 0;
-    let cancelled = false;
+    const finish = (): void => {
+      cancelAnimationFrame(frame);
+      stopReplay.current = null;
+      // The replay has arrived where the reducer already was; snap to it so the
+      // picture and the state cannot disagree by a rounding.
+      geometry.value = geometryOf(before.current, scaleRef.current);
+      setReplaying(false);
+    };
+    stopReplay.current = finish;
     setReplaying(true);
 
     const step = (): void => {
-      if (cancelled) return;
+      if (stopReplay.current !== finish) return;
       elapsed += POOL_TICK_MS;
       // The game's OWN tick, at the game's own fixed step. Anything else would
       // be a second, approximate physics engine in the UI.
       display = pool.tick?.(display, createContext(display.players, 0, elapsed, POOL_TICK_MS)) ?? display;
-      geometry.value = geometryOf(display, scale);
+      geometry.value = geometryOf(display, scaleRef.current);
       if (anyBallMoving(display) && elapsed < MAX_REPLAY_MS) {
         frame = requestAnimationFrame(step);
         return;
       }
-      // The replay has arrived where the reducer already was; snap to it so the
-      // picture and the state cannot disagree by a rounding.
-      geometry.value = geometryOf(authoritative, scale);
-      setReplaying(false);
+      finish();
     };
     frame = requestAnimationFrame(step);
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      setReplaying(false);
-    };
-    // `lastAction` is read, not depended on: it changes for every action in
-    // every game, and only a change in `state.shots` starts a replay.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geometry, scale, state]);
+
+  // Leaving mid-shot stops the replay with the screen.
+  useEffect(
+    () => () => {
+      const stop = stopReplay.current;
+      stopReplay.current = null;
+      if (stop) stop();
+    },
+    [],
+  );
 
   const myShot = turn === local && !replaying && live && state.winner < 0 && !anyBallMoving(state);
 
@@ -226,6 +255,7 @@ export function PoolTable({
         style={{
           width: tableWidth,
           height: tableHeight,
+          alignSelf: 'center',
           borderRadius: theme.radius.md,
           overflow: 'hidden',
           backgroundColor: theme.colors.surfaceElevated,
@@ -335,19 +365,4 @@ export function PoolTable({
       {myShot ? <Hint text={playText.pool.aimHint} /> : null}
     </View>
   );
-}
-
-/**
- * The angle and power of a shot, from the action that carried it.
- *
- * `lastAction` is typed as the generic envelope, so its payload is read
- * defensively: this is the one place in the renderer where a value crosses from
- * "some action" to "this game's shot", and a malformed one must produce a snap
- * rather than a NaN table.
- */
-function shotOf(action: { readonly payload: unknown } | null): { angle: number; power: number } | null {
-  const payload = action?.payload as { angle?: unknown; power?: unknown } | null | undefined;
-  if (!payload || typeof payload.angle !== 'number' || typeof payload.power !== 'number') return null;
-  if (!Number.isFinite(payload.angle) || !Number.isFinite(payload.power)) return null;
-  return { angle: payload.angle, power: payload.power };
 }

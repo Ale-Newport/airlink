@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -10,7 +10,7 @@ import { Label, useTheme } from '../../../ui/index.js';
 import { BoardSurface, Cell, Hint, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
-import type { SlidingPuzzleState } from '../gameTypes.js';
+import { SLIDING_MOVE_LIMIT, type SlidingPuzzleState } from '../gameTypes.js';
 
 /**
  * Sliding Puzzle Race.
@@ -51,6 +51,11 @@ const CELL_COUNT = GRID * GRID;
 const TILES = CELL_COUNT - 1;
 const GAP_TILE = 0;
 
+
+
+/** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
+const BOARD_TEXT_SCALE = 1.35;
+
 const MAX_BOARD = 340;
 /** The opponent's board, at its largest. Big enough to count blocks in, no more. */
 const MINI_MAX = 96;
@@ -65,6 +70,8 @@ const MINI_SHARE = 0.16;
  * already spent.
  */
 const MINI_LABEL_HEIGHT = 34;
+/** The same two lines, at the largest text size a board allows. */
+const MINI_LABEL_LINES = 18 + 16;
 
 /**
  * The heights of the chrome above and below the board, from boardKit.
@@ -76,6 +83,14 @@ const MINI_LABEL_HEIGHT = 34;
  */
 const PLAYER_BAR_HEIGHT = 60;
 const HINT_HEIGHT = 30;
+/**
+ * The text inside those two, at 1x: a footnote over a caption in the bar, and
+ * one footnote line of hint. Large text grows exactly these lines and nothing
+ * else, so it is these that are scaled - and the hint is given two of them,
+ * because "out of moves" and a long name do not fit on one line of a phone.
+ */
+const PLAYER_BAR_TEXT = 18 + 16;
+const HINT_TEXT = 18;
 
 /**
  * The smallest square this will draw.
@@ -108,6 +123,9 @@ export function SlidingPuzzleBoard({
 }: GameRendererProps<SlidingPuzzleState>): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
+  // Text grows with Dynamic Type up to the room's cap, and the board has to
+  // leave room for the grown lines or the hint is pushed off the bottom.
+  const textScale = Math.min(BOARD_TEXT_SCALE, Math.max(1, useWindowDimensions().fontScale));
 
   // Boards are indexed by seat in `state.players`, which is the game's own
   // ordering; the `players` prop is the room's. They agree today, and reading
@@ -118,10 +136,22 @@ export function SlidingPuzzleBoard({
   const theirBoard = state.boards[theirSeat] ?? [];
   const theirPlayer = state.players[theirSeat] ?? null;
   const theirName = theirPlayer === null ? '' : nameFor(theirPlayer);
+  // Out of slides while the race goes on: this player's board is frozen, and
+  // the other player may still get home. See SLIDING_MOVE_LIMIT in the rules.
+  const frozen = (state.moves[seat] ?? 0) >= SLIDING_MOVE_LIMIT;
+  const grown = textScale - 1;
 
   const mini = Math.round(Math.min(MINI_MAX, height * MINI_SHARE));
-  const miniRow = Math.max(mini, MINI_LABEL_HEIGHT);
-  const chrome = PLAYER_BAR_HEIGHT + theme.spacing.lg + miniRow + theme.spacing.lg + HINT_HEIGHT;
+  const miniRow = Math.max(mini, Math.ceil(MINI_LABEL_HEIGHT + MINI_LABEL_LINES * grown));
+  const chrome = Math.ceil(
+    PLAYER_BAR_HEIGHT +
+      PLAYER_BAR_TEXT * grown +
+      theme.spacing.lg +
+      miniRow +
+      theme.spacing.lg +
+      HINT_HEIGHT +
+      HINT_TEXT * (2 * textScale - 1),
+  );
   // Sized from BOTH numbers, so a short screen gets a small board instead of a
   // board that runs off the bottom and makes the scene scroll.
   const cap = useBoardCap(MAX_BOARD, height, chrome);
@@ -169,9 +199,9 @@ export function SlidingPuzzleBoard({
         captionFor={(player) => {
           const index = state.players.indexOf(player);
           const theirs = state.boards[index] ?? [];
-          return homeCount(theirs) === TILES
-            ? playText.slidingPuzzle.solved
-            : playText.slidingPuzzle.moves(state.moves[index] ?? 0);
+          if (homeCount(theirs) === TILES) return playText.slidingPuzzle.solved;
+          const made = state.moves[index] ?? 0;
+          return made >= SLIDING_MOVE_LIMIT ? playText.slidingPuzzle.outOfMoves : playText.slidingPuzzle.moves(made);
         }}
       />
 
@@ -224,7 +254,7 @@ export function SlidingPuzzleBoard({
                   square={step}
                   face={face}
                   home={isHome(myBoard, index)}
-                  disabled={!live}
+                  disabled={!live || frozen}
                   onPress={() => slide(value)}
                   accessibilityLabel={playText.slidingPuzzle.tile(value, row + 1, column + 1)}
                 />
@@ -234,11 +264,13 @@ export function SlidingPuzzleBoard({
         </BoardSurface>
       </Animated.View>
 
-      {/* `disabledReason` is null exactly when the board is playable, so this
-          one line is both the instruction and the explanation for every dead
-          tile above it - and it never has to guess which of the two reasons
-          for a dead board is the true one. */}
-      <Hint text={disabledReason ?? playText.slidingPuzzle.tapHint} />
+      {/* `disabledReason` is null exactly when the room lets the board be
+          played, so this one line is both the instruction and the explanation
+          for every dead tile above it. The one reason the room cannot know is
+          the rules' own: this player has used every slide. */}
+      <Hint
+        text={disabledReason ?? (frozen ? playText.slidingPuzzle.waiting(theirName) : playText.slidingPuzzle.tapHint)}
+      />
     </View>
   );
 }

@@ -4,9 +4,18 @@ import { Canvas, Circle, Rect, RoundedRect, select } from '@shopify/react-native
 import { Label, haptic, useTheme } from '../../../ui/index.js';
 import { Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
-import { useFrameSignal, useSkiaGeometry } from '../realtime.js';
+import { useFrameSignal, useInputResend, useSkiaGeometry } from '../realtime.js';
 import type { GameRendererProps } from '../contract.js';
-import { PONG_FIELD_H, PONG_FIELD_W, PongPhase, pongView, type PongState } from '../gameTypes.js';
+import {
+  PONG_FIELD_H,
+  PONG_FIELD_W,
+  PONG_WIN_SCORE,
+  PongPhase,
+  pongView,
+  predictPaddleY,
+  type PongDir,
+  type PongState,
+} from '../gameTypes.js';
 
 /**
  * Pong.
@@ -20,8 +29,10 @@ import { PONG_FIELD_H, PONG_FIELD_W, PongPhase, pongView, type PongState } from 
  *
  * WHAT TRAVELS. A direction: -1, 0 or 1. Nothing else. The host runs the
  * authoritative simulation and ships snapshots; a guest draws an interpolated
- * view of the last two, which is why a paddle never stutters on a link that
- * delivers in bursts.
+ * view of the last few, which is why a paddle never stutters on a link that
+ * delivers in bursts - except its OWN paddle, which it moves itself from the
+ * thumb (`predictPaddleY`), because a paddle that answers a press a fifth of a
+ * second late is not one anybody can play.
  *
  * WHY BUTTONS AND NOT A DRAG. A paddle in this game has a SPEED, not a
  * position - `tick` moves it by `dir` - so a drag would have to be turned back
@@ -31,6 +42,16 @@ import { PONG_FIELD_H, PONG_FIELD_W, PongPhase, pongView, type PongState } from 
  */
 
 const TABLE_ASPECT = PONG_FIELD_H / PONG_FIELD_W;
+/**
+ * The player bar, the serve button, the paddle buttons, the gaps between them
+ * and a hint: what the table has to leave room for. Measured at the default
+ * text size, with a little to spare.
+ */
+const TABLE_CHROME = 250;
+/** The same once the match is decided: the buttons have gone. */
+const FINISHED_CHROME = 110;
+/** However short the box, the table is never narrower than this. */
+const MIN_TABLE_WIDTH = 160;
 
 interface PongGeometry {
   readonly ballX: number;
@@ -62,38 +83,77 @@ export function PongTable({
   local,
   players,
   nameFor,
+  isHost,
   live,
   disabledReason,
   frames,
   width,
+  height,
 }: GameRendererProps<PongState>): React.JSX.Element {
   const theme = useTheme();
 
-  const tableWidth = width;
+  // Sized from the height as well as the width: a 4.7-inch phone, or a
+  // finished match with the result card under it, is short before it is
+  // narrow, and a table drawn to the full width pushed the paddle buttons off
+  // the bottom of the screen.
+  const decided = state.score[0] >= PONG_WIN_SCORE || state.score[1] >= PONG_WIN_SCORE;
+  const chrome = decided ? FINISHED_CHROME : TABLE_CHROME;
+  const tableWidth = Math.round(Math.min(width, Math.max(MIN_TABLE_WIDTH, (height - chrome) / TABLE_ASPECT)));
   const tableHeight = Math.round(tableWidth * TABLE_ASPECT);
   const scale = tableWidth / PONG_FIELD_W;
 
   const seat = players.indexOf(local) === 1 ? 1 : 0;
 
+  /**
+   * The direction the thumbs are asking for, from the buttons held down. The
+   * last one pressed wins, so rolling from Up onto Down does not stop the
+   * paddle when Up is let go.
+   */
+  const held = useRef<PongDir[]>([]);
+  const wantDir = useRef<PongDir>(0);
+  /** A guest's own paddle as drawn, in field units; null until the first frame. */
+  const drawnY = useRef<number | null>(null);
+  const liveRef = useRef(live);
+  liveRef.current = live;
+
   const geometry = useSkiaGeometry<PongGeometry>(
     frames,
     useCallback(
-      (raw: unknown): PongGeometry | null => {
+      (raw: unknown, deltaMs: number): PongGeometry | null => {
         if (!raw) return null;
-        const view = pongView(raw as PongState);
+        const state = raw as PongState;
+        const view = pongView(state);
+        let leftY = view.paddles[0].y;
+        let rightY = view.paddles[1].y;
+        if (!isHost) {
+          // The host draws its own simulation, so its paddle is already where
+          // its thumb put it. A guest predicts its own (see `predictPaddleY`).
+          // Nothing moves on a frozen field, nor while the link is down: the
+          // host stops simulating then, and so do the snapshots.
+          const moving =
+            liveRef.current &&
+            state.phase === PongPhase.RALLY &&
+            state.score[0] < PONG_WIN_SCORE &&
+            state.score[1] < PONG_WIN_SCORE;
+          const y = predictPaddleY(drawnY.current, state.paddles[seat], wantDir.current, deltaMs, moving);
+          drawnY.current = y;
+          const top = y - view.paddles[seat].h / 2;
+          if (seat === 0) leftY = top;
+          else rightY = top;
+        }
         return {
           ballX: view.ball.x * scale,
           ballY: view.ball.y * scale,
           ballR: view.ball.r * scale,
           leftX: view.paddles[0].x * scale,
           rightX: view.paddles[1].x * scale,
-          leftY: view.paddles[0].y * scale,
-          rightY: view.paddles[1].y * scale,
+          leftY: leftY * scale,
+          rightY: rightY * scale,
           paddleW: view.paddles[0].w * scale,
           paddleH: view.paddles[0].h * scale,
         };
       },
-      [scale],
+      [isHost, scale, seat],
     ),
     EMPTY,
   );
@@ -121,16 +181,61 @@ export function PongTable({
   const serveBy = Number(parts[3] ?? 0);
   const myServe = serving && serveBy === seat;
 
-  // The last direction actually sent, so holding a button does not re-send it.
-  const sentDir = useRef(0);
-  const push = useCallback(
-    (dir: -1 | 0 | 1) => {
-      if (!live || sentDir.current === dir) return;
-      sentDir.current = dir;
-      dispatch('input', { dir });
+  const matchOver = scores[0] >= PONG_WIN_SCORE || scores[1] >= PONG_WIN_SCORE;
+
+  const send = useCallback((dir: PongDir) => dispatch('input', { dir }), [dispatch]);
+
+  /**
+   * A change of direction goes out whether or not the link is up.
+   *
+   * It used to be dropped while the link was down - and a release is a change
+   * of direction, so a thumb lifted during a short outage left the paddle
+   * running, on the host's board and on this one, until the thumb pressed
+   * again. Sent anyway, it is applied here at once (the host's own paddle
+   * stops; a guest's stops on its screen), and `useInputResend` below puts it
+   * on the host's board once the link is back.
+   */
+  const steer = useCallback(
+    (dir: PongDir) => {
+      if (wantDir.current === dir) return;
+      wantDir.current = dir;
+      send(dir);
     },
-    [dispatch, live],
+    [send],
   );
+  const press = useCallback(
+    (dir: PongDir) => {
+      held.current = [...held.current.filter((d) => d !== dir), dir];
+      steer(dir);
+    },
+    [steer],
+  );
+  const release = useCallback(
+    (dir: PongDir) => {
+      held.current = held.current.filter((d) => d !== dir);
+      steer(held.current[held.current.length - 1] ?? 0);
+    },
+    [steer],
+  );
+
+  // A dropped link disables the buttons, and a button disabled under a thumb is
+  // not guaranteed to report the thumb lifting. Let go of everything instead:
+  // the host stops simulating while the link is down anyway, and a thumb still
+  // pressing when it returns presses again.
+  useEffect(() => {
+    if (live) return;
+    held.current = [];
+    steer(0);
+  }, [live, steer]);
+
+  // The host's board is what both phones play on: when it has disagreed with
+  // the thumb for longer than an input takes to arrive, say it again.
+  useInputResend<PongDir>(frames, live, {
+    wanted: () => wantDir.current,
+    held: (raw) => (raw as PongState).paddles[seat]?.dir ?? null,
+    same: (a, b) => a === b,
+    send,
+  });
 
   // Letting go of the screen must stop the paddle even if the release never
   // arrives as an event - unmounting mid-press would otherwise leave it moving.
@@ -160,6 +265,7 @@ export function PongTable({
         style={{
           width: tableWidth,
           height: tableHeight,
+          alignSelf: 'center',
           borderRadius: theme.radius.lg,
           overflow: 'hidden',
           backgroundColor: theme.colors.surface,
@@ -205,7 +311,7 @@ export function PongTable({
 
       <View style={{ height: theme.spacing.md }} />
 
-      {serving ? (
+      {serving && !matchOver ? (
         myServe ? (
           <Pressable
             accessibilityRole="button"
@@ -237,12 +343,17 @@ export function PongTable({
         )
       ) : null}
 
-      <View style={{ height: theme.spacing.md }} />
-
-      <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-        <PaddleButton title={playText.pong.up} live={live} onDown={() => push(-1)} onUp={() => push(0)} />
-        <PaddleButton title={playText.pong.down} live={live} onDown={() => push(1)} onUp={() => push(0)} />
-      </View>
+      {/* A decided match has nothing left to steer, and on a small phone the
+          result card needs the room the two buttons would take. */}
+      {matchOver ? null : (
+        <>
+          <View style={{ height: theme.spacing.md }} />
+          <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
+            <PaddleButton title={playText.pong.up} live={live} onDown={() => press(-1)} onUp={() => release(-1)} />
+            <PaddleButton title={playText.pong.down} live={live} onDown={() => press(1)} onUp={() => release(1)} />
+          </View>
+        </>
+      )}
 
       {disabledReason ? <Hint text={disabledReason} /> : null}
     </View>

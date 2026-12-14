@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Button, Label, useTheme } from '../../../ui/index.js';
 import { Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
@@ -27,6 +27,15 @@ import {
  * `revealedCorrect` returns null while the question is open, so there is no
  * moment where the right answer is sitting in a variable on the screen that
  * shows the question.
+ *
+ * THE BOARD SCROLLS, which no other board does, and can afford to. Its height
+ * is a question of any length, four answers of up to three lines each and a
+ * button, at whatever size the system text is set to - nothing here can be
+ * budgeted in advance the way a grid can. It was drawn at its natural height
+ * and simply ran off the bottom of a small phone, most of all once the result
+ * card took half the scene and Next or the last answer went with it. The
+ * reason the other boards refuse to scroll is that a scroll view steals drags,
+ * and this board has none: every control is a tap.
  */
 
 /** How long a question is allowed to stay open. Well inside the wire limit. */
@@ -46,6 +55,8 @@ export function TriviaBoard({
   nameFor,
   live,
   disabledReason,
+  width,
+  height,
 }: GameRendererProps<TriviaState>): React.JSX.Element {
   const theme = useTheme();
 
@@ -84,7 +95,12 @@ export function TriviaBoard({
   };
 
   return (
-    <View>
+    <ScrollView
+      style={{ width, maxHeight: height, flexGrow: 0 }}
+      // Only when it has to: a board that fits should not bounce under a tap.
+      alwaysBounceVertical={false}
+      showsVerticalScrollIndicator
+    >
       <PlayerBar
         players={players}
         local={local}
@@ -150,6 +166,15 @@ export function TriviaBoard({
               key={index}
               accessibilityRole="button"
               accessibilityLabel={option}
+              // The border colours say which was right and which was yours; a
+              // screen reader has to be told the same thing in words.
+              accessibilityHint={
+                isKey
+                  ? playText.quizDuel.correctAnswer
+                  : wrongPick
+                  ? playText.quizDuel.yourAnswerWrong
+                  : undefined
+              }
               accessibilityState={{ selected: chosen, disabled: closed }}
               disabled={closed}
               onPress={() => answer(index)}
@@ -184,7 +209,10 @@ export function TriviaBoard({
 
       <View style={{ height: theme.spacing.lg }} />
 
-      {state.revealed ? (
+      {/* The last question resolves straight into a finished game: there is
+          no next question, so the host is not offered a dead "Next question"
+          and the guest is not told the host is running anything. */}
+      {state.finished ? null : state.revealed ? (
         isHost ? (
           <Button
             title={playText.trivia.nextQuestion}
@@ -207,6 +235,6 @@ export function TriviaBoard({
       ) : expired ? (
         <Hint text={playText.trivia.timeUp} />
       ) : null}
-    </View>
+    </ScrollView>
   );
 }

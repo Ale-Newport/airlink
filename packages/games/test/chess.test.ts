@@ -483,6 +483,33 @@ describe('chess en passant', () => {
     expect(refuse(state, 'e4', 'd3')).toMatch(/not legal/);
   });
 
+  it('records no window when no enemy pawn could take', () => {
+    // FIDE 9.2: the right exists only if the capture does. After 1. e4 there
+    // is no black pawn anywhere near e3.
+    const state = play(chess.createInitialState(setup), 'e2', 'e4');
+    expect(state.epTarget).toBe(-1);
+    // A pawn beside the square it lands on, but of its own colour, cannot take.
+    expect(play(stateFromFen('4k3/8/8/8/3P4/8/4P3/4K3 w - - 0 1'), 'e2', 'e4').epTarget).toBe(-1);
+    // An enemy pawn two files away is not beside it.
+    expect(play(stateFromFen('4k3/8/8/8/2p5/8/4P3/4K3 w - - 0 1'), 'e2', 'e4').epTarget).toBe(-1);
+  });
+
+  it('records the window for black on either side of the pawn', () => {
+    const state = stateFromFen('4k3/3p4/8/2P1P3/8/8/8/4K3 b - - 0 1');
+    const pushed = play(state, 'd7', 'd5');
+    expect(pushed.epTarget).toBe(squareIndex('d6'));
+    expect(moveNames(pushed, 'c5')).toContain('d6');
+    expect(moveNames(pushed, 'e5')).toContain('d6');
+  });
+
+  it('records no window when the only pawn that could take is pinned', () => {
+    // Taking e5xd6 would empty rank 5 and expose the king on a5 to the rook.
+    const state = stateFromFen('8/3p4/8/K3P2r/8/8/8/7k b - - 0 1');
+    const pushed = play(state, 'd7', 'd5');
+    expect(pushed.epTarget).toBe(-1);
+    expect(refuse(pushed, 'e5', 'd6')).toMatch(/not legal/);
+  });
+
   it('refuses an en-passant capture that would expose the king', () => {
     // Removing both pawns from rank 5 would open the rook's line to the king.
     const state = stateFromFen('8/8/8/K2pP2r/8/8/8/7k w - d6 0 1');
@@ -570,6 +597,49 @@ describe('chess draws', () => {
     }
     // The starting position occurred three times, once per pass.
     expect(a.currentState.history.length).toBe(9);
+  });
+
+  it('draws by threefold repetition after a double pawn push', () => {
+    // The position after 1. e4 occurs after plies 1, 5 and 9. Recording e3 as
+    // an en-passant square after the push - though nothing could take on it -
+    // made the first of those a different position, so this used to need a
+    // fourth occurrence.
+    const a = session('a', true);
+    const b = session('b', false);
+    playPair(a, b, 'a', 'e2', 'e4');
+    for (let round = 0; round < 2; round++) {
+      expect(a.status.kind).toBe(GameStatusKind.IN_PROGRESS);
+      playPair(a, b, 'b', 'g8', 'f6');
+      playPair(a, b, 'a', 'g1', 'f3');
+      playPair(a, b, 'b', 'f6', 'g8');
+      playPair(a, b, 'a', 'f3', 'g1');
+    }
+    for (const s of [a, b]) {
+      expect(s.status).toEqual({ kind: GameStatusKind.DRAW, reason: 'threefold repetition' });
+    }
+  });
+
+  it('keeps an open en-passant window apart from the same board without one', () => {
+    // After 1. e4 d5 2. e5 f5 white may take f6 en passant; the same pieces
+    // reached again by knight moves are a different position, because the
+    // capture is gone. So two knight cycles bring the board round a third time
+    // but the POSITION only a second time, and the game goes on. (A third cycle
+    // would draw, but on the knights' own intermediate positions first.)
+    const a = session('a', true);
+    const b = session('b', false);
+    playPair(a, b, 'a', 'e2', 'e4');
+    playPair(a, b, 'b', 'd7', 'd5');
+    playPair(a, b, 'a', 'e4', 'e5');
+    playPair(a, b, 'b', 'f7', 'f5');
+    expect(a.currentState.epTarget).toBe(squareIndex('f6'));
+    for (let round = 0; round < 2; round++) {
+      playPair(a, b, 'a', 'g1', 'f3');
+      playPair(a, b, 'b', 'g8', 'f6');
+      playPair(a, b, 'a', 'f3', 'g1');
+      playPair(a, b, 'b', 'f6', 'g8');
+    }
+    expect(a.currentState.epTarget).toBe(-1);
+    expect(a.status.kind).toBe(GameStatusKind.IN_PROGRESS);
   });
 
   it('does not call a draw on the second occurrence', () => {
@@ -766,7 +836,9 @@ describe('chess encoding', () => {
   });
 
   it('keeps the en-passant square across a round trip', () => {
-    const state = play(chess.createInitialState(setup), 'e2', 'e4');
+    // A black pawn on d4 can take on e3, so the square is really open.
+    const state = play(stateFromFen('4k3/8/8/8/3p4/8/4P3/4K3 w - - 0 1'), 'e2', 'e4');
+    expect(state.epTarget).toBe(squareIndex('e3'));
     const restored = chess.decodeState(chess.encodeState(state));
     expect(restored.epTarget).toBe(squareIndex('e3'));
     expect(legalMoves(restored).length).toBe(legalMoves(state).length);

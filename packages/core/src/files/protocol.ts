@@ -192,6 +192,9 @@ export class FileTransferProtocol {
         // no link is attached.
         return session_.currentLink?.maxDatagramSize ?? 180;
       },
+      get retransmissions(): number | undefined {
+        return session_.bulkRetransmissions;
+      },
     };
 
     this.listener = {

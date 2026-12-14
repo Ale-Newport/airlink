@@ -149,23 +149,32 @@ export function RockPaperScissorsBoard({
   }, [dispatch, live, myCommit, myReveal, pick, state.round, theirCommit]);
 
   /*
-   * The round this device has already sent a commitment for.
+   * The board this device has already sent a commitment from.
    *
    * A ref, and read before anything else in `choose`, because `state.commits`
-   * cannot close this window: two fingers landing on two different choices in
-   * the same frame both run against the SAME render, so both see an empty
-   * commitment slot and both go through. The first files its nonce and commits;
-   * the second overwrites that nonce with one for a choice the reducer will
-   * refuse - and the round is then unopenable, because the only preimage that
-   * matches the commitment on the board has just been thrown away. It is a
+   * alone cannot close this window: two fingers landing on two different
+   * choices in the same frame both run against the SAME render, so both see an
+   * empty commitment slot and both go through. The first files its nonce and
+   * commits; the second overwrites that nonce with one for a choice the reducer
+   * will refuse - and the round is then unopenable, because the only preimage
+   * that matches the commitment on the board has just been thrown away. It is a
    * plausible tap in a game about being quick, and it costs the round.
+   *
+   * It holds the STATE the tap ran against, not the round number, and that is
+   * the difference between a guard and a lock. A commit can be applied here and
+   * never reach the other phone; the room repairs that by adopting the host's
+   * board, which takes the commit back and leaves this round open again. Keyed
+   * on the round, the guard still said "already committed" and the player could
+   * tap all three choices for ever with nothing happening. Keyed on the state,
+   * any new board - the commit landing, or being taken back - releases it, and
+   * the state's own commitment slot is what decides from then on.
    */
-  const committedRound = useRef<number | null>(null);
+  const committedFrom = useRef<RockPaperScissorsState | null>(null);
 
   const choose = useCallback(
     (choice: Choice) => {
-      if (committedRound.current === state.round) return;
-      committedRound.current = state.round;
+      if (myCommit !== null || committedFrom.current === state) return;
+      committedFrom.current = state;
 
       const nonce = toHex(systemRandom.randomBytes(NONCE_BYTES));
       // Filed BEFORE the commitment goes out. A commitment whose nonce was
@@ -177,10 +186,10 @@ export function RockPaperScissorsBoard({
 
       // Nothing reached the board, so the nonce is worth nothing and the round
       // is still there to be played: drop both and let the player tap again.
-      committedRound.current = null;
+      committedFrom.current = null;
       forget();
     },
-    [dispatch, forget, seal, seat, state.round],
+    [dispatch, forget, myCommit, seal, seat, state],
   );
 
   const played = state.outcomes.length;
@@ -216,7 +225,10 @@ export function RockPaperScissorsBoard({
     !loading && myCommit !== null && theirCommit !== null && myReveal === 0 && pick?.round !== state.round;
 
   const chosen = myCommit !== null;
-  const myPick = pick?.round === state.round ? pick.choice : null;
+  // Only while there is a commitment to go with it: a pick whose commit was
+  // taken back by a repair is not a choice any more, and highlighting it over
+  // three live targets would claim one had been made.
+  const myPick = chosen && pick?.round === state.round ? pick.choice : null;
   const pickable = live && !chosen;
 
   const status = !live

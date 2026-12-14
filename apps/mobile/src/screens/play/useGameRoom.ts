@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ConnectionState,
   decodeCbor,
@@ -7,14 +7,16 @@ import {
   systemRandom,
   type CborValue,
   type IncomingMessage,
+  type PeerSession,
 } from '@airlink/core';
 import {
   GameMode,
   GameSession,
   GameStatusKind,
-  RejectionReason,
   SnapshotInterpolator,
   findGame,
+  syncReplyFor,
+  type ActionOutcome,
   type GameAction,
   type GameCatalogueEntry,
   type GameDefinition,
@@ -41,10 +43,15 @@ import {
   encodeSnapshot,
   sessionIdOf,
   trySend,
+  trySendRaw,
   trySendRealtime,
-  type GameInvite,
 } from './gameProtocol.js';
 import { lerpFor } from './realtime.js';
+import { createGameRow, setRowState } from './gameRows.js';
+import { inviteCentreFor, type GameInviteRecord } from './inviteCentre.js';
+import { openRoomsFor } from './openRooms.js';
+
+export { createGameRow };
 import { presentPeerName } from '../../safety/present.js';
 
 /**
@@ -134,7 +141,12 @@ export interface GameRoomView {
    */
   readonly sessionKey: string;
   /** A rematch the other side has offered, waiting on an answer. */
-  readonly incomingRematch: GameInvite | null;
+  readonly incomingRematch: GameInviteRecord | null;
+  /**
+   * Set when both phones asked each other for the same game at once and the
+   * other one's game won the tie: the screen moves into it, as the guest.
+   */
+  readonly autoJoin: RematchRoute | null;
   leave(): void;
   retryInvite(): void;
   /** Offer a fresh game of the same thing. Returns the route for it. */
@@ -194,14 +206,15 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
   const interpolatorRef = useRef<SnapshotInterpolator<unknown> | null>(null);
   const remoteElapsedRef = useRef(0);
   const lastActionRef = useRef<GameAction | null>(null);
-  const finishedWrittenRef = useRef(false);
+  /** The result written to the history row, as `kind:winner`, or null while none is. */
+  const finishedWrittenRef = useRef<string | null>(null);
 
   const [phase, setPhase] = useState<RoomPhase>(RoomPhase.PREPARING);
   /** The phase as of the last render, for handlers that must not re-subscribe on every change. */
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
-  const [incomingRematch, setIncomingRematch] = useState<GameInvite | null>(null);
+  const [autoJoin, setAutoJoin] = useState<RematchRoute | null>(null);
   /**
    * The id of the asking currently in flight.
    *
@@ -228,7 +241,17 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
   const handle = client.peer(peerKey);
   const localPlayer = profile?.peerId ?? '';
-  const remotePlayer = handle?.session.peerId ?? null;
+  /*
+   * Who we are playing, kept once known. The handle is not: a reconnect can
+   * replace it, and a client that gives up reconnecting discards it. Keyed on
+   * the handle, the board used to be rebuilt from its log every time - a
+   * realtime match restarted its clock, a finished game went back to asking
+   * for a game - and with no handle at all it was torn down to "not
+   * connected" and the next Back marked it abandoned on this phone alone.
+   */
+  const remoteSeenRef = useRef<string | null>(null);
+  if (handle?.session.peerId) remoteSeenRef.current = handle.session.peerId;
+  const remotePlayer = remoteSeenRef.current;
   const opponentName = presentPeerName(handle?.session.capabilities?.displayName || peerView?.displayName || '', '');
 
   const nameFor = useCallback(
@@ -261,6 +284,27 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
   const divergedRef = useRef(false);
 
   /**
+   * The host's board, sent as the authority.
+   *
+   * Realtime boards stream many times a second and a stale one is worthless, so
+   * they go best-effort. A turn-based board is sent only as a correction - two
+   * moves crossed, or a move was refused - and it must arrive, in order behind
+   * the moves before it, so it travels on the reliable channel.
+   */
+  const publishBoard = useCallback(
+    (session: PeerSession, game: AnySession) => {
+      const bytes = boardBytes(gameSessionId, game);
+      if (!bytes) return;
+      if (game.definition.mode === GameMode.REALTIME) {
+        trySendRealtime(session, MessageType.GAME_STATE, bytes, `sync:${gameSessionId}`);
+      } else {
+        trySendRaw(session, MessageType.GAME_STATE, bytes);
+      }
+    },
+    [gameSessionId],
+  );
+
+  /**
    * "I have missed something - send me the board."
    *
    * A guest asks the host. The host is the authority, so it does not ask: it
@@ -275,16 +319,11 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
     const peer = client.peer(peerKey);
     if (!peer || !game) return;
     if (isHost) {
-      trySendRealtime(
-        peer.session,
-        MessageType.GAME_STATE,
-        encodeSnapshot(gameSessionId, game.snapshotEnvelope()),
-        `sync:${gameSessionId}`,
-      );
+      publishBoard(peer.session, game);
     } else {
       trySend(peer.session, MessageType.GAME_SYNC_REQUEST, { s: gameSessionId });
     }
-  }, [client, gameSessionId, isHost, peerKey]);
+  }, [client, gameSessionId, isHost, peerKey, publishBoard]);
 
   // -- persistence ----------------------------------------------------------
 
@@ -312,9 +351,14 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
   const persistOutcome = useCallback(
     (status: GameStatus) => {
-      if (finishedWrittenRef.current || status.kind === GameStatusKind.IN_PROGRESS) return;
-      finishedWrittenRef.current = true;
+      if (status.kind === GameStatusKind.IN_PROGRESS) return;
       const winner = status.kind === GameStatusKind.WON ? status.winners[0] ?? null : null;
+      // Written again only if it CHANGED: a guest that finished on its own
+      // order of two crossing moves is corrected by the host's board, and the
+      // history must then say what the host's board says.
+      const key = `${status.kind}:${winner ?? ''}`;
+      if (finishedWrittenRef.current === key || finishedWrittenRef.current === 'abandoned') return;
+      finishedWrittenRef.current = key;
       try {
         client.db.games.finish(gameSessionId, winner, status.kind, Date.now());
       } catch {
@@ -322,6 +366,28 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
       }
     },
     [client, gameSessionId],
+  );
+
+  /**
+   * Make the screen agree with the board after it was replaced wholesale - by
+   * the host's correction, or by replaying the saved log. Either can finish a
+   * game (the winning move was the one that went missing) or, for a guest that
+   * had finished on its own order of two crossing moves, un-finish it.
+   */
+  const settlePhase = useCallback(
+    (game: AnySession) => {
+      const status = game.status;
+      if (status.kind !== GameStatusKind.IN_PROGRESS) {
+        persistOutcome(status);
+        setPhase(RoomPhase.ENDED);
+        return;
+      }
+      if (phaseRef.current !== RoomPhase.ENDED) return;
+      finishedWrittenRef.current = null;
+      setRowState(client, gameSessionId, 'active');
+      setPhase(RoomPhase.PLAYING);
+    },
+    [client, gameSessionId, persistOutcome],
   );
 
   // -- building the session -------------------------------------------------
@@ -333,7 +399,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
       setPhase(RoomPhase.UNAVAILABLE);
       return;
     }
-    if (!handle || !remotePlayer || !localPlayer) {
+    if (!remotePlayer || !localPlayer) {
       setBlockedReason(playText.tabs.notConnected);
       setPhase(RoomPhase.UNAVAILABLE);
       return;
@@ -362,7 +428,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
     sessionRef.current = session;
     playersRef.current = row.players;
-    finishedWrittenRef.current = false;
+    finishedWrittenRef.current = null;
     lastActionRef.current = null;
 
     // A game already under way is rebuilt by replaying its own action log.
@@ -379,14 +445,44 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
         : null;
 
     setBlockedReason(null);
-    setPhase(row.state === 'active' || !isHost ? RoomPhase.PLAYING : RoomPhase.INVITING);
+    // A log that replays to a finished game is a finished game: the winning
+    // move may have been the last thing saved before the app was closed.
+    if (session.status.kind !== GameStatusKind.IN_PROGRESS) setPhase(RoomPhase.ENDED);
+    else setPhase(row.state === 'active' || !isHost ? RoomPhase.PLAYING : RoomPhase.INVITING);
     bumpBoard();
 
     return () => {
       sessionRef.current = null;
       interpolatorRef.current = null;
     };
-  }, [bumpBoard, client, entry, gameId, gameSessionId, handle, isHost, localPlayer, peerKey, remotePlayer]);
+  }, [bumpBoard, client, entry, gameId, gameSessionId, isHost, localPlayer, peerKey, remotePlayer]);
+
+  // -- the one owner of questions about this game ------------------------------
+
+  useEffect(
+    () => openRoomsFor(client).open({ sessionId: gameSessionId, gameId, peerKey, peerId: remotePlayer }),
+    [client, gameId, gameSessionId, peerKey, remotePlayer],
+  );
+
+  /*
+   * The other player asking for another game of this one - a rematch, or both
+   * of us opening the same game for each other at once. It is the invitation
+   * centre's record, not a copy: answering it here settles it there, and the
+   * other way round, so there is one question, answered once.
+   */
+  const centre = inviteCentreFor(client);
+  const invites = useSyncExternalStore(centre.subscribe, centre.list);
+  const handleKey = handle?.key ?? null;
+  const incomingRematch = useMemo(
+    () =>
+      invites.find(
+        (record) =>
+          record.gameId === gameId &&
+          record.sessionId !== gameSessionId &&
+          (record.peerKey === peerKey || record.peerKey === handleKey || (remotePlayer !== null && record.peerId === remotePlayer)),
+      ) ?? null,
+    [gameId, gameSessionId, handleKey, invites, peerKey, remotePlayer],
+  );
 
   // -- connection -----------------------------------------------------------
 
@@ -430,13 +526,13 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
            */
           const versionBefore = game.stateVersion;
           if (!game.applySnapshotEnvelope(snapshot.envelope)) return;
-          interpolator.push(game.currentState as unknown, message.receivedAt);
+          interpolator.push(game.currentState as unknown, message.receivedAt, snapshot.envelope.elapsedMs);
           // Boards that draw from the frame feed repaint on their own; a board
           // drawn from React state (Pool's table between shots) only repaints
           // on a render. A snapshot that carried new actions - the host's shot,
           // overtaking its own reliable copy, which then arrives as a duplicate
           // and is ignored - used to leave that table frozen on the old turn.
-          if (game.stateVersion !== versionBefore) bumpBoard();
+          if (game.stateVersion !== versionBefore && !streamsInput(game)) bumpBoard();
           const settled = game.status;
           if (settled.kind !== GameStatusKind.IN_PROGRESS) {
             persistOutcome(settled);
@@ -450,6 +546,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
         // this genuinely un-jams a guest rather than merely redrawing it.
         if (game.applySnapshotEnvelope(snapshot.envelope)) {
           resyncRequestedAt.current = 0;
+          settlePhase(game);
           bumpBoard();
         }
         return;
@@ -467,25 +564,32 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
       if (message.type === MessageType.GAME_INVITE) {
         const invite = decodeInvite(message.value);
-        // An invite naming THIS session is the other side repeating itself.
-        if (!invite || invite.sessionId === gameSessionId || invite.gameId !== gameId) return;
-        setIncomingRematch(invite);
+        // An invite naming THIS session is the host announcing itself - after
+        // a reconnect, or picking the game back up. A guest already in the room
+        // says so; anything else is the invitation centre's to ask about.
+        if (invite && invite.sessionId === gameSessionId && !isHost && handle) {
+          const current = phaseRef.current;
+          if (current === RoomPhase.PLAYING || current === RoomPhase.ENDED) {
+            trySend(handle.session, MessageType.GAME_ACCEPT, { s: gameSessionId, i: invite.inviteId });
+          }
+        }
         return;
       }
 
       if (sessionIdOf(message) !== gameSessionId) return;
 
       switch (message.type) {
-        case MessageType.GAME_ACCEPT:
-          setPhase((current) =>
-            current === RoomPhase.INVITING ||
-            current === RoomPhase.DELIVERED ||
-            current === RoomPhase.UNANSWERED
-              ? RoomPhase.PLAYING
-              : current,
-          );
+        case MessageType.GAME_ACCEPT: {
+          // Only an answer to a question still being asked moves anything. A
+          // guest also says "I'm here" to every re-announcement, and one that
+          // lands just after the game finished must not turn the finished row
+          // back into one waiting on the Resume shelf.
+          const current = phaseRef.current;
+          if (current !== RoomPhase.INVITING && current !== RoomPhase.DELIVERED && current !== RoomPhase.UNANSWERED) break;
+          setPhase(RoomPhase.PLAYING);
           setRowState(client, gameSessionId, 'active');
           break;
+        }
 
         case MessageType.GAME_DECLINE: {
           // A "no" answers an invitation, and only while one is outstanding.
@@ -516,7 +620,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
               // A history row that will not write must not stop the screen
               // telling the user what happened.
             }
-            finishedWrittenRef.current = true;
+            finishedWrittenRef.current = 'abandoned';
           }
           setPhase((current) => (current === RoomPhase.ENDED ? current : RoomPhase.LEFT));
           break;
@@ -524,42 +628,45 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
         case MessageType.GAME_SYNC_REQUEST: {
           // Only the host is authoritative, so only the host answers.
           if (!isHost || !game || !handle) break;
-          trySendRealtime(
-            handle.session,
-            MessageType.GAME_STATE,
-            encodeSnapshot(gameSessionId, game.snapshotEnvelope()),
-            `sync:${gameSessionId}`,
-          );
+          publishBoard(handle.session, game);
           break;
         }
 
         case MessageType.GAME_EVENT: {
           const event = decodeEvent(message.value);
           if (!event || !game || !remotePlayer) break;
+          const versionBefore = game.stateVersion;
           const outcome = game.applyRemote(event.action, remotePlayer);
-          if (!outcome.accepted) {
-            /*
-             * A move we cannot apply is not a move to shrug at.
-             *
-             * OUT_OF_ORDER means one earlier action never arrived, and every
-             * action after it will be rejected for the same reason - for ever,
-             * because nothing was ever going to fill the gap. The board looked
-             * alive and silently accepted nothing. So: ask for the position.
-             * A guest asks the host; the host, which is authoritative, simply
-             * sends its own. DUPLICATE is the reliability layer doing its job
-             * and is ignored.
-             */
-            if (outcome.reason === RejectionReason.OUT_OF_ORDER && handle) requestResync();
-            break;
-          }
+          /*
+           * A move we cannot apply is not a move to shrug at, and neither is a
+           * move made on a board that was not ours. OUT_OF_ORDER means an
+           * earlier action never arrived; INVALID or GAME_OVER from a move that
+           * was legal where it was made, or an accepted move made before its
+           * sender had seen ours, means two moves crossed and the phones put
+           * them in different orders. Either way the host's board settles it:
+           * the host sends it, a guest asks for it. See `syncReplyFor`.
+           */
+          const reply = syncReplyFor({
+            isHost,
+            mode: game.definition.mode,
+            outcome: outcome as ActionOutcome<GameAction>,
+            previousVersion: event.previousVersion,
+            versionBefore,
+          });
+          if (reply === 'publish' && handle) publishBoard(handle.session, game);
+          if (reply === 'request' && handle) requestResync();
+          if (!outcome.accepted) break;
           lastActionRef.current = outcome.applied.action;
-          persistAction(outcome.applied.action, event.action);
+          const streaming = streamsInput(game);
+          if (!streaming) persistAction(outcome.applied.action, event.action);
           const status = game.status;
           if (status.kind !== GameStatusKind.IN_PROGRESS) {
             persistOutcome(status);
             setPhase(RoomPhase.ENDED);
+            bumpBoard();
+          } else if (!streaming) {
+            bumpBoard();
           }
-          bumpBoard();
           break;
         }
 
@@ -567,7 +674,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
           break;
       }
     },
-    [bumpBoard, client, gameId, gameSessionId, handle, isHost, persistAction, persistOutcome, remotePlayer, requestResync],
+    [bumpBoard, client, gameSessionId, handle, isHost, persistAction, persistOutcome, publishBoard, remotePlayer, requestResync, settlePhase],
   );
 
   useEffect(() => {
@@ -736,7 +843,10 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
   /** Ask for the current board whenever the link comes back. */
   useEffect(() => {
-    if (!live || isHost || phase !== RoomPhase.PLAYING || !handle) return;
+    // ENDED too: a guest's saved log is in its own order, and a game it
+    // finished on its own order of two crossing moves may not be finished on
+    // the host's board. Only the host's board can say, so ask it.
+    if (!live || isHost || (phase !== RoomPhase.PLAYING && phase !== RoomPhase.ENDED) || !handle) return;
     trySend(handle.session, MessageType.GAME_SYNC_REQUEST, { s: gameSessionId });
   }, [gameSessionId, handle, isHost, live, phase]);
 
@@ -782,12 +892,8 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
             if (moved || now - lastSentAt >= SNAPSHOT_KEEPALIVE_MS) {
               lastSentState = drawable;
               lastSentAt = now;
-              trySendRealtime(
-                handle.session,
-                MessageType.GAME_STATE,
-                encodeSnapshot(gameSessionId, game.snapshotEnvelope()),
-                `game:${gameSessionId}`,
-              );
+              const bytes = boardBytes(gameSessionId, game);
+              if (bytes) trySendRealtime(handle.session, MessageType.GAME_STATE, bytes, `game:${gameSessionId}`);
             }
           }
         } else {
@@ -798,6 +904,15 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
         const status = game.status;
         if (status.kind !== GameStatusKind.IN_PROGRESS) {
+          /*
+           * The last board, sent so that it ARRIVES. This loop stops here, and
+           * with it the snapshots: the winning position used to go out only if
+           * a snapshot happened to be due on this very frame (about one match
+           * in four), best-effort at that, and the guest otherwise sat on the
+           * point before the last one with Serve showing, for good.
+           */
+          const bytes = isHost && handle ? boardBytes(gameSessionId, game) : null;
+          if (bytes && handle) trySendRaw(handle.session, MessageType.GAME_STATE, bytes);
           persistOutcome(status);
           setPhase(RoomPhase.ENDED);
           bumpBoard();
@@ -839,6 +954,12 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
     (type, payload) => {
       const game = sessionRef.current;
       if (!game || !handle) return false;
+      const streaming = streamsInput(game);
+      // A steer or an aim made while the link is down would use up a sequence
+      // number for a send that fails, and the first input after the reconnect
+      // would then be refused as out of order. The board re-sends its current
+      // input once the link is back, so nothing is lost by not taking it now.
+      if (streaming && !liveRef.current) return false;
       // Read before applying: this is the version the other device must already
       // be at for this action to make sense on top of it.
       const previousVersion = game.stateVersion;
@@ -847,7 +968,7 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 
       const encoded = game.encode(outcome.applied.action);
       lastActionRef.current = outcome.applied.action;
-      persistAction(outcome.applied.action, encoded);
+      if (!streaming) persistAction(outcome.applied.action, encoded);
       // Actions always travel reliably, even in a realtime game: the runtime
       // deduplicates on a per-player sequence number, so one dropped input
       // would stall every later one behind it.
@@ -862,8 +983,10 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
       if (status.kind !== GameStatusKind.IN_PROGRESS) {
         persistOutcome(status);
         setPhase(RoomPhase.ENDED);
+        bumpBoard();
+      } else if (!streaming) {
+        bumpBoard();
       }
-      bumpBoard();
       return true;
     },
     [bumpBoard, gameSessionId, handle, persistAction, persistOutcome],
@@ -881,16 +1004,32 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
     const finished = game ? game.status.kind !== GameStatusKind.IN_PROGRESS : false;
     if (finished) return;
 
-    // A realtime game cannot honestly be resumed - its state is a function of
-    // elapsed time, and there is no truthful way to pick a puck up where it was
-    // left. Saying so in the row keeps it off the "in progress" shelf.
-    const resumable = mode === GameMode.TURN_BASED && phase === RoomPhase.PLAYING;
-    setRowState(client, gameSessionId, resumable ? 'active' : 'abandoned');
-  }, [client, gameSessionId, handle, mode, phase]);
+    /*
+     * Leaving says "the game is over" to the other phone - the confirmation
+     * promises exactly that - so it has to say the same here. It used to keep
+     * the row 'active' on this phone alone: the game sat on the Resume shelf,
+     * and resuming it opened "your turn" opposite somebody who had been told
+     * it was finished. (A game interrupted WITHOUT leaving - the app closed,
+     * the phone died - is still resumable: nothing was said.)
+     */
+    if (game && phase === RoomPhase.PLAYING && localPlayer && game.abandon(localPlayer)) {
+      try {
+        client.db.games.abandon(gameSessionId, localPlayer, Date.now());
+        return;
+      } catch {
+        // Fall through: at least take it off the shelf.
+      }
+    }
+    setRowState(client, gameSessionId, 'abandoned');
+  }, [client, gameSessionId, handle, localPlayer, phase]);
 
   const retryInvite = useCallback(() => setPhase(RoomPhase.INVITING), []);
 
+  /** The rematch already asked for from this room, so a double tap asks once. */
+  const rematchAskedRef = useRef<RematchRoute | null>(null);
+
   const requestRematch = useCallback((): RematchRoute | null => {
+    if (rematchAskedRef.current) return rematchAskedRef.current;
     if (!handle || !localPlayer || !remotePlayer || !entry) return null;
     const nextId = newUuidLike(systemRandom);
     const seed = seedFromRandom();
@@ -910,23 +1049,45 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
         expiresAt: Date.now() + INVITE_WINDOW_MS,
       }),
     );
-    return { gameSessionId: nextId, isHost: true };
+    rematchAskedRef.current = { gameSessionId: nextId, isHost: true };
+    return rematchAskedRef.current;
   }, [client, entry, handle, localPlayer, remotePlayer]);
 
   const acceptRematch = useCallback((): RematchRoute | null => {
-    const invite = incomingRematch;
-    if (!invite || !entry) return null;
-    setIncomingRematch(null);
-    const host = invite.players[0] ?? '';
-    if (!createGameRow(client, invite.sessionId, entry.definition, invite.seed, invite.players, host)) return null;
-    return { gameSessionId: invite.sessionId, isHost: host === localPlayer };
-  }, [client, entry, incomingRematch, localPlayer]);
+    if (!incomingRematch) return null;
+    const record = centre.accept(incomingRematch.inviteId);
+    if (!record) return null;
+    return { gameSessionId: record.sessionId, isHost: record.isHost };
+  }, [centre, incomingRematch]);
 
   const declineRematch = useCallback(() => {
-    const invite = incomingRematch;
-    setIncomingRematch(null);
-    if (invite && handle) trySend(handle.session, MessageType.GAME_DECLINE, { s: invite.sessionId });
-  }, [handle, incomingRematch]);
+    if (incomingRematch) centre.decline(incomingRematch.inviteId);
+  }, [centre, incomingRematch]);
+
+  /*
+   * Both phones asked each other for this game at the same moment - a rematch
+   * tapped on both, or the same game opened for each other at once. Each is
+   * now hosting a game the other is being asked to join, and answering both
+   * would leave two guests in two different games. One of the two games is
+   * kept, the same one on both phones: the lower session id. The phone whose
+   * game lost joins the other one; the phone whose game won lets the other
+   * question go quietly, because its own invitation is about to be accepted.
+   */
+  useEffect(() => {
+    if (!isHost || !incomingRematch || autoJoin) return;
+    if (phase !== RoomPhase.INVITING && phase !== RoomPhase.DELIVERED && phase !== RoomPhase.UNANSWERED) return;
+    if (incomingRematch.sessionId < gameSessionId) {
+      const record = centre.accept(incomingRematch.inviteId);
+      if (!record) return;
+      setRowState(client, gameSessionId, 'abandoned');
+      setAutoJoin({ gameSessionId: record.sessionId, isHost: record.isHost });
+    } else if (phase !== RoomPhase.UNANSWERED) {
+      // Only while our own invitation is still alive over there - otherwise
+      // nobody would join anybody. Once it has gone unanswered, theirs is a
+      // fresh question and the banner asks it.
+      centre.forget(incomingRematch.inviteId);
+    }
+  }, [autoJoin, centre, client, gameSessionId, incomingRematch, isHost, phase]);
 
   // -- the view -------------------------------------------------------------
 
@@ -948,7 +1109,9 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
     entry,
     state: session ? (session.currentState as unknown) : null,
     status: session ? session.status : null,
-    turn: session ? session.turn : null,
+    // Nobody's turn while both may act: "Maria's turn" over a question you
+    // can answer right now reads as "wait".
+    turn: session && !session.isConcurrent ? session.turn : null,
     lastAction: lastActionRef.current,
     players: playersRef.current,
     local: localPlayer,
@@ -967,12 +1130,42 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
     blockedReason,
     sessionKey: gameSessionId,
     incomingRematch,
+    autoJoin,
     leave,
     retryInvite,
     requestRematch,
     acceptRematch,
     declineRematch,
   };
+}
+
+/**
+ * A game whose inputs are a stream - a paddle held, a mallet aimed, thirty
+ * times a second - rather than moves.
+ *
+ * Each of those used to append to the saved log, rewrite the saved board and
+ * re-render the whole room, on the thread running the simulation, for a log
+ * that could never rebuild the game anyway: replay does not tick. Its boards
+ * draw from the frame feed, so nothing is missed by not rendering. Pool is a
+ * realtime game too, but its shots are moves: they replay exactly, and its
+ * table is drawn from React state, so it keeps both. (`currentTurn` is how the
+ * two kinds tell themselves apart.)
+ */
+function boardBytes(sessionId: string, game: AnySession): Uint8Array | null {
+  /*
+   * A board that will not encode is one snapshot lost, never the game: these
+   * run inside the host's frame loop, and an exception there stopped the next
+   * frame from being scheduled - the simulation simply froze.
+   */
+  try {
+    return encodeSnapshot(sessionId, game.snapshotEnvelope());
+  } catch {
+    return null;
+  }
+}
+
+function streamsInput(game: AnySession): boolean {
+  return game.definition.mode === GameMode.REALTIME && !game.definition.currentTurn;
 }
 
 // ---------------------------------------------------------------------------
@@ -982,44 +1175,6 @@ export function useGameRoom(params: GameRoomParams): GameRoomView {
 function seedFromRandom(): number {
   const bytes = systemRandom.randomBytes(4);
   return (((bytes[0] ?? 0) << 24) | ((bytes[1] ?? 0) << 16) | ((bytes[2] ?? 0) << 8) | (bytes[3] ?? 0)) >>> 0;
-}
-
-function setRowState(client: AirLinkClient, id: string, state: 'active' | 'declined' | 'abandoned'): void {
-  try {
-    client.db.games.setState(id, state, Date.now());
-  } catch {
-    // A history row that will not write must never stop a game.
-  }
-}
-
-/** Write the row for a game we are about to play. Returns false if it cannot. */
-export function createGameRow(
-  client: AirLinkClient,
-  sessionId: string,
-  definition: AnyDefinition,
-  seed: number,
-  players: readonly string[],
-  hostPeerId: string,
-): boolean {
-  try {
-    if (client.db.games.get(sessionId)) return true;
-    const now = Date.now();
-    client.db.games.create({
-      id: sessionId,
-      gameId: definition.id,
-      gameVersion: definition.protocolVersion,
-      conversationId: null,
-      hostPeerId,
-      seed,
-      players: [...players],
-      state: 'invited',
-      createdAt: now,
-      updatedAt: now,
-    });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function readOrCreateRow(

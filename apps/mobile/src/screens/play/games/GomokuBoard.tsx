@@ -56,8 +56,14 @@ const MAX_BOARD = 380;
  * Vertical space the player bar, the gaps and the play button need. Subtracted
  * from the height BEFORE the board is sized, so the board takes what is left
  * rather than what it would like.
+ *
+ * Counted at the largest text the room allows, with the line under the button
+ * that says why it is disabled - which is showing most of the time, since it
+ * is there whenever it is not your move: a 40pt bar, two 16pt gaps, a 58pt
+ * button and a 28pt reason come to 158, and the 156 this used to be let that
+ * reason slip two points off the bottom of the box.
  */
-const BOARD_CHROME = 156;
+const BOARD_CHROME = 166;
 
 /**
  * Every point on the board.

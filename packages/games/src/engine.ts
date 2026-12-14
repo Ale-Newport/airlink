@@ -137,6 +137,14 @@ export interface GameDefinition<TState, TAction extends GameAction = GameAction>
   /** Whose turn it is, for turn-based games. Null when nobody is to move. */
   currentTurn?(state: TState): PlayerId | null;
 
+  /**
+   * True while everyone may act at once - answering the same question, picking
+   * in secret, placing a fleet. `currentTurn` still names someone (who is
+   * holding things up), but a screen must not tell the other player "their
+   * turn" while they could be answering too. Omitted means "never".
+   */
+  concurrent?(state: TState): boolean;
+
   /** Compact, canonical state encoding. Must round-trip exactly. */
   encodeState(state: TState): CborValue;
   decodeState(value: CborValue): TState;
@@ -167,6 +175,20 @@ export class SeededGameRandom implements GameRandom {
 
   constructor(seed: number) {
     this.state = seed >>> 0;
+  }
+
+  /**
+   * Where the generator is in its sequence. A snapshot carries it, because a
+   * board alone is not enough to carry on from: the next dart's scatter is
+   * drawn from here, and a guest that adopted the host's board but kept its own
+   * position would throw every later dart somewhere else.
+   */
+  get position(): number {
+    return this.state;
+  }
+
+  set position(value: number) {
+    this.state = value >>> 0;
   }
 
   next(): number {

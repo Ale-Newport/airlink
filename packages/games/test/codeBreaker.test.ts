@@ -132,9 +132,10 @@ describe('code breaker rules', () => {
   it('lets the trailing player read the leader\'s break off the shared board', () => {
     // Not a rule anybody wanted: a characterisation test for the flaw the
     // header describes. The code is unique, so player one's breaking guess IS
-    // the only guess that breaks it, and it is on player two's screen before
-    // player two answers. Copying it draws, every time, in every game player
-    // one would otherwise have won. Pinned here so that a change which claims
+    // the only guess that breaks it, and it is in player two's copy of the
+    // state before player two answers. The screen no longer draws it (see
+    // CodeBreakerBoard), but the rules cannot tell a copied break from a found
+    // one, so copying it still draws. Pinned here so that a change which claims
     // to fix the equalising guess has to come and delete this test on purpose.
     const { a, play, secret } = duel();
     play('a', miss(secret));

@@ -496,6 +496,10 @@ export const trivia: GameDefinition<TriviaState, TriviaAction> = {
     return { kind: GameStatusKind.DRAW, reason: `${winners.length} players tied on ${best} points` };
   },
 
+  concurrent(state): boolean {
+    return !state.finished && !state.revealed;
+  },
+
   currentTurn(state): PlayerId | null {
     if (state.finished) return null;
     // Between questions the host is on the clock; during one, whoever still

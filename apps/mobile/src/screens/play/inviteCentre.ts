@@ -8,9 +8,11 @@ import {
   decodeAck,
   decodeInvite,
   encodeAck,
+  sessionIdOf,
   trySend,
 } from './gameProtocol.js';
-import { createGameRow } from './useGameRoom.js';
+import { createGameRow, setRowState } from './gameRows.js';
+import { openRoomsFor } from './openRooms.js';
 import { hasRenderer } from './games/index.js';
 import { useOptionalClient } from './useOptionalClient.js';
 import { safetyCenterFor } from '../../safety/safetyCenter.js';
@@ -86,8 +88,8 @@ class GameInviteCentre {
   private readonly bindings = new Map<string, (() => void)[]>();
   private readonly listeners = new Set<() => void>();
   private readonly clientOffs: (() => void)[] = [];
-  /** inviteId -> the peer that asked, so an ack can be repeated on a retry. */
-  private readonly acknowledged = new Map<string, string>();
+  /** inviteId -> the timer that takes it off screen when it expires. */
+  private readonly expiries = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** Stable between changes, so `useSyncExternalStore` behaves. */
   private snapshotCache: readonly GameInviteRecord[] = NO_INVITES;
@@ -133,8 +135,9 @@ class GameInviteCentre {
    * owns that conversation, and this must not offer it a second time.
    */
   forget(inviteId: string): void {
+    const had = this.invites.has(inviteId);
     this.settle(inviteId);
-    if (this.invites.delete(inviteId)) this.publish();
+    if (had) this.publish();
   }
 
   /** Say no, out loud: the other phone stops asking instead of timing out. */
@@ -164,6 +167,8 @@ class GameInviteCentre {
     this.bindings.clear();
     this.listeners.clear();
     this.invites.clear();
+    for (const timer of this.expiries.values()) clearTimeout(timer);
+    this.expiries.clear();
   }
 
   // -- sessions --------------------------------------------------------------
@@ -178,6 +183,7 @@ class GameInviteCentre {
     this.bindings.set(handle.key, [
       handle.session.events.on('message', (message) => {
         if (message.type === MessageType.GAME_INVITE) this.onInvite(handle.key, message);
+        else this.onGameMessage(handle.key, message);
       }),
       handle.session.events.on('closed', () => this.detach(handle.key)),
     ]);
@@ -207,7 +213,6 @@ class GameInviteCentre {
     // we go on to decide. Acknowledging a repeat matters just as much: if the
     // first ack was the frame that got lost, only a repeat can rescue it.
     trySend(handle.session, MessageType.GAME_INVITE_ACK, encodeAck(invite.inviteId));
-    this.acknowledged.set(invite.inviteId, peerKey);
 
     if (this.settled.has(invite.inviteId)) {
       // Already answered. Re-send the answer rather than staying silent, so a
@@ -259,9 +264,23 @@ class GameInviteCentre {
     // "Try again" - a new invite id for the same game. That used to be
     // acknowledged (so the host saw "Delivered") and then never shown, every
     // time, for the full forty-five seconds.
-    const askingAgain =
-      row?.state === 'invited' && ![...this.invites.values()].some((r) => r.sessionId === invite.sessionId);
-    if (row && !askingAgain) return;
+    const rooms = openRoomsFor(this.client);
+    const alreadyAsking = [...this.invites.values()].some((r) => r.sessionId === invite.sessionId);
+    const askingAgain = row?.state === 'invited' && !alreadyAsking;
+    // A game we are both in, but whose room is not open here: the other phone
+    // picked our saved game back up and is sitting in it, its moves going
+    // nowhere. Ask - once per open room, which is all that suppresses a repeat:
+    // the host repeats itself on every reconnect, and a room already open here
+    // answers that itself.
+    const resuming = row?.state === 'active' && !alreadyAsking && !rooms.has(invite.sessionId);
+    // A game this phone has already left or turned down. The other phone has
+    // not heard (it was out of range, or our "no" was lost) and is sitting in
+    // a room waiting: tell it, rather than leave it waiting for ever.
+    if (row && (row.state === 'abandoned' || row.state === 'declined') && !rooms.has(invite.sessionId)) {
+      trySend(handle.session, MessageType.GAME_LEAVE, { s: invite.sessionId });
+      return;
+    }
+    if (row && !askingAgain && !resuming) return;
 
     const host = invite.players[0] ?? me;
     if (!row && !createGameRow(this.client, invite.sessionId, entry.definition, invite.seed, invite.players, host)) {
@@ -269,6 +288,7 @@ class GameInviteCentre {
     }
 
     this.prune();
+    const expiresAt = Date.now() + INVITE_LIFETIME_MS;
     this.invites.set(invite.inviteId, {
       inviteId: invite.inviteId,
       sessionId: invite.sessionId,
@@ -279,19 +299,85 @@ class GameInviteCentre {
       gameName: entry.definition.name,
       isHost: host === me,
       receivedAt: Date.now(),
-      expiresAt: Date.now() + INVITE_LIFETIME_MS,
+      expiresAt,
     });
+    // The asking phone gives up at the same moment, so this one stops asking
+    // then too - and not only when something else happens to re-render. The
+    // sheet used to sit there for good, and Accept opened a room the other
+    // phone had long since closed.
+    this.expiries.set(
+      invite.inviteId,
+      setTimeout(() => {
+        this.expiries.delete(invite.inviteId);
+        if (this.invites.delete(invite.inviteId)) this.publish();
+      }, INVITE_LIFETIME_MS),
+    );
     this.publish();
+  }
+
+  /**
+   * Everything else about a game, as far as it concerns a question still open
+   * here or a game whose room is not.
+   *
+   *  - The host cancelled (or the game ended) while we were being asked: the
+   *    question is withdrawn. It used to stay on screen, and accepting it
+   *    opened a game the other phone had already closed.
+   *  - A message for a game we have already left or declined, with no room
+   *    open for it: the other phone is still in that game and does not know.
+   *    Answering with a leave is what tells it.
+   */
+  private onGameMessage(peerKey: string, message: IncomingMessage): void {
+    const sessionId = sessionIdOf(message);
+    if (!sessionId) return;
+    if (message.type === MessageType.GAME_LEAVE || message.type === MessageType.GAME_END) {
+      let changed = false;
+      for (const [id, record] of this.invites) {
+        if (record.sessionId !== sessionId) continue;
+        this.settle(id);
+        changed = true;
+      }
+      if (!changed) return;
+      if (!openRoomsFor(this.client).has(sessionId)) {
+        try {
+          if (this.client.db.games.get(sessionId)?.state === 'invited') setRowState(this.client, sessionId, 'abandoned');
+        } catch {
+          // A row that will not update leaves an 'invited' game that is never offered again.
+        }
+      }
+      this.publish();
+      return;
+    }
+    if (
+      message.type !== MessageType.GAME_ACCEPT &&
+      message.type !== MessageType.GAME_EVENT &&
+      message.type !== MessageType.GAME_SYNC_REQUEST
+    ) {
+      return;
+    }
+    if (openRoomsFor(this.client).has(sessionId)) return;
+    let state: string | null = null;
+    try {
+      state = this.client.db.games.get(sessionId)?.state ?? null;
+    } catch {
+      state = null;
+    }
+    if (state !== 'abandoned' && state !== 'declined') return;
+    const handle = this.client.peer(peerKey);
+    if (handle) trySend(handle.session, MessageType.GAME_LEAVE, { s: sessionId });
   }
 
   private settle(inviteId: string): void {
     this.settled.add(inviteId);
     this.invites.delete(inviteId);
+    const timer = this.expiries.get(inviteId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.expiries.delete(inviteId);
+    }
     while (this.settled.size > SETTLED_MEMORY) {
       const oldest = this.settled.values().next().value;
       if (oldest === undefined) break;
       this.settled.delete(oldest);
-      this.acknowledged.delete(oldest);
     }
   }
 
@@ -299,7 +385,11 @@ class GameInviteCentre {
   private prune(): void {
     const now = Date.now();
     for (const [id, record] of this.invites) {
-      if (record.expiresAt <= now) this.invites.delete(id);
+      if (record.expiresAt > now) continue;
+      this.invites.delete(id);
+      const timer = this.expiries.get(id);
+      if (timer !== undefined) clearTimeout(timer);
+      this.expiries.delete(id);
     }
   }
 

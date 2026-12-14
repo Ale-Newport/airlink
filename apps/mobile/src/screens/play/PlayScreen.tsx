@@ -9,7 +9,7 @@ import {
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useShallow } from 'zustand/react/shallow';
-import { findGame, needsBetterLink, type GameCatalogueEntry } from '@airlink/games';
+import { GameMode, findGame, needsBetterLink, type GameCatalogueEntry } from '@airlink/games';
 import type { GameSessionRow } from '@airlink/db';
 import { areaColor, categoryColor, strings } from '@airlink/config';
 import { GRID_WIDTH, Avatar, Button, Card, Divider, EmptyState, Gap, Label, ListRow, Row, Screen, SectionHeading, StatusDot, useReadableWidth, useTheme, SHEET_WIDTH } from '../../ui/index.js';
@@ -360,7 +360,9 @@ function ResumeShelf({
   const theme = useTheme();
   if (rows.length === 0) return null;
 
-  const playable = rows.filter((row) => findGame(row.gameId) !== undefined);
+  // Realtime games cannot be picked up where they were: their board is a
+  // function of time that nobody kept. Only turn-based games are resumable.
+  const playable = rows.filter((row) => findGame(row.gameId)?.definition.mode === GameMode.TURN_BASED);
   if (playable.length === 0) return null;
 
   return (

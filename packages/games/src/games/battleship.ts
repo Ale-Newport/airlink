@@ -662,6 +662,10 @@ export const battleship: GameDefinition<BattleshipState, BattleshipAction> = {
     }
   },
 
+  concurrent(state): boolean {
+    return state.phase === BattleshipPhase.PLACEMENT || state.phase === BattleshipPhase.REVEAL;
+  },
+
   currentTurn(state): PlayerId | null {
     switch (state.phase) {
       case BattleshipPhase.PLACEMENT: {

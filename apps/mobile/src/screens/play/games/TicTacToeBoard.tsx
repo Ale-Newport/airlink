@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useTheme } from '../../../ui/index.js';
-import { BoardSurface, Cell, Hint, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
+import { BoardSurface, Cell, fitGrid, Hint, inkFor, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import type { TicTacToeState } from '../gameTypes.js';
@@ -23,11 +23,17 @@ import type { TicTacToeState } from '../gameTypes.js';
 const MAX_BOARD = 340;
 
 /**
- * Height the player bar, the gap under it and the hint take, which a tablet
- * board leaves free when it grows (see `useBoardCap`).
+ * Height the player bar, the gap under it and the hint take: the board is fitted
+ * to what is left, and a tablet board leaves it free when it grows (see
+ * `useBoardCap`).
+ *
+ * Measured off the parts rather than rounded up to a comfortable figure - a
+ * 40pt bar, a 16pt gap and a 36pt hint at the largest text the room allows -
+ * plus some air. The old 150 was harmless while the board ignored the height,
+ * but it is subtracted now, and on an iPhone SE it would take forty points off
+ * a board that fits perfectly well.
  */
-const BOARD_CHROME = 150;
-const GAP_UNITS = 2;
+const BOARD_CHROME = 110;
 
 export function TicTacToeBoard({
   state,
@@ -37,6 +43,7 @@ export function TicTacToeBoard({
   nameFor,
   turn,
   live,
+  disabledReason,
   width,
   height,
 }: GameRendererProps<TicTacToeState>): React.JSX.Element {
@@ -44,22 +51,29 @@ export function TicTacToeBoard({
   const ink = useInk();
 
   const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
-  const board = Math.min(width, cap);
   const gap = theme.spacing.sm;
   /*
-   * Floored, because a row that fits EXACTLY does not reliably fit.
-   *
-   * `BoardSurface` carries its padding inside its own width, so three cells and
-   * two gaps come to precisely the inner width - and flexbox wraps on `>`, not
-   * on `>=`. One sub-pixel of rounding anywhere in that sum sends the third
-   * cell onto its own line, which is how a 3x3 grid became a 2-wide column of
-   * nine. The box is measured now rather than computed from the window, so
-   * fractional widths are the normal case rather than the exception.
+   * Floored, because a row that fits EXACTLY does not reliably fit - `fitGrid`
+   * has the whole story. It is also fitted to the height, which it was not: on
+   * a small phone the result card takes nearly half the screen when the game
+   * ends, and a board sized from the width alone pushed the card's buttons off
+   * the bottom of a scene that cannot scroll.
    */
-  const cell = Math.floor((board - theme.spacing.sm * 2 - gap * GAP_UNITS) / 3);
+  const { cell, width: board } = fitGrid({
+    width: Math.min(width, cap),
+    height: Math.min(height - BOARD_CHROME, cap),
+    columns: 3,
+    gap,
+    padding: theme.spacing.sm,
+  });
 
   const winning = useMemo(() => new Set(state.winningLine ?? []), [state.winningLine]);
   const myTurn = turn === local;
+
+  // A dead board says why before anything else: `disabledReason` is the only
+  // thing that can tell a dropped link from a finished game, and "Not your
+  // turn" under a board nobody can play any more is wrong for both.
+  const hint = !live ? disabledReason : myTurn ? null : playText.room.notYourTurn;
 
   return (
     <View>
@@ -84,8 +98,15 @@ export function TicTacToeBoard({
                 size={cell}
                 disabled={!playable}
                 onPress={playable ? () => dispatch('place', { cell: index }) : undefined}
+                // "You" for your own marks, the way the player bar says it:
+                // `nameFor(local)` is a profile name nobody calls themselves,
+                // and is empty until a profile exists.
                 accessibilityLabel={`${playText.ticTacToe.square(row, column)}, ${
-                  owner === null ? playText.ticTacToe.empty : nameFor(owner)
+                  owner === null
+                    ? playText.ticTacToe.empty
+                    : owner === local
+                    ? playText.room.you
+                    : nameFor(owner)
                 }`}
                 style={{
                   backgroundColor: theme.colors.surfaceElevated,
@@ -104,7 +125,7 @@ export function TicTacToeBoard({
         </View>
       </BoardSurface>
 
-      {state.winner === null && state.moveCount < 9 && !myTurn ? <Hint text={playText.room.notYourTurn} /> : null}
+      {hint === null ? null : <Hint text={hint} />}
     </View>
   );
 }

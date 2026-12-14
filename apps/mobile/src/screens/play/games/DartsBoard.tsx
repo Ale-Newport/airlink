@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing, View, type GestureResponderEvent } from 'react-native';
 import { Canvas, Circle, Line, vec } from '@shopify/react-native-skia';
 import { Label, haptic, useTheme } from '../../../ui/index.js';
-import { Hint, PlayerBar } from '../boardKit.js';
+import { Hint, PlayerBar, useBoardCap } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import {
@@ -36,6 +36,13 @@ import {
  */
 
 const MAX_BOARD = 320;
+/**
+ * The player bar, the steadiness bar, the bed line, the hint and the gaps
+ * between them: what the board leaves room for.
+ */
+const BOARD_CHROME = 160;
+/** However short the box, the board is never smaller than this. */
+const MIN_BOARD = 100;
 /** Ring radii in board units. The rules score against squared versions of these. */
 const R_INNER_BULL = 6.35;
 const R_OUTER_BULL = 15.9;
@@ -57,10 +64,14 @@ export function DartsBoard({
   live,
   disabledReason,
   width,
+  height,
 }: GameRendererProps<DartsState>): React.JSX.Element {
   const theme = useTheme();
 
-  const size = Math.min(width, MAX_BOARD);
+  // From the height as well as the width: on a 4.7-inch phone, and under the
+  // result card at the end, a full-width board pushed its own hint off screen.
+  const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
+  const size = Math.round(Math.min(width, cap, Math.max(MIN_BOARD, height - BOARD_CHROME)));
   const centre = size / 2;
   const scale = (size / 2 - 6) / DART_BOARD_RADIUS;
 

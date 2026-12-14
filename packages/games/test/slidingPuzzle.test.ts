@@ -224,26 +224,55 @@ describe('sliding puzzle rules', () => {
     expect(b.applyRemote(slidingPuzzle.encodeAction({ type: 'slide', player: 'a', seq: 0, payload: { tile: 1 } }), 'a').accepted).toBe(false);
   });
 
-  it('draws when a player runs out of moves', () => {
+  it('freezes only the player who runs out of moves, and the other can still win', () => {
+    // The regression: one empty budget used to end the race as a draw, so a
+    // player who was losing could throw their slides away and rob an opponent
+    // who was one slide from home.
     const b = session('b', false);
     expect(
-      b.applySnapshot({ p: ['a', 'b'], b: [shuffledBoard(42), shuffledBoard(42)], m: [MOVE_LIMIT, 12] }),
+      b.applySnapshot({ p: ['a', 'b'], b: [shuffledBoard(42), ONE_FROM_HOME], m: [MOVE_LIMIT, 12] }),
     ).toBe(true);
+    expect(b.status.kind).toBe(GameStatusKind.IN_PROGRESS);
+    expect(b.isOver).toBe(false);
+    // The frozen player can do nothing; the one still racing is the one to move.
+    expect(slidingPuzzle.currentTurn?.(b.currentState)).toBe('b');
+    const frozen = b.applyRemote(
+      slidingPuzzle.encodeAction({ type: 'slide', player: 'a', seq: 0, payload: { tile: anyLegalTile(b.currentState, 0) } }),
+      'a',
+    );
+    expect(frozen.accepted).toBe(false);
+
+    expect(b.submitLocal('slide', { tile: 15 }).accepted).toBe(true);
+    expect(b.status.kind === GameStatusKind.WON && b.status.winners).toEqual(['b']);
+  });
+
+  it('draws only once both players are out of moves without solving', () => {
+    const b = session('b', false);
+    expect(
+      b.applySnapshot({ p: ['a', 'b'], b: [shuffledBoard(42), shuffledBoard(42)], m: [MOVE_LIMIT, MOVE_LIMIT - 1] }),
+    ).toBe(true);
+    expect(b.status.kind).toBe(GameStatusKind.IN_PROGRESS);
+    // b's last slide, which does not solve the puzzle, empties the second budget.
+    expect(b.submitLocal('slide', { tile: anyLegalTile(b.currentState, 1) }).accepted).toBe(true);
+    expect(b.currentState.moves).toEqual([MOVE_LIMIT, MOVE_LIMIT]);
     expect(b.status.kind).toBe(GameStatusKind.DRAW);
+    expect(b.isOver).toBe(true);
+    expect(slidingPuzzle.currentTurn?.(b.currentState)).toBeNull();
     expect(b.submitLocal('slide', { tile: anyLegalTile(b.currentState, 1) }).accepted).toBe(false);
   });
 
   it('gives each player exactly MOVE_LIMIT slides, played out for real', () => {
-    // The snapshot above asserts what a state at the limit means; this asserts
+    // The snapshots above assert what a state at the limit means; this asserts
     // that a player can actually reach it, one accepted slide at a time, and is
-    // stopped on the next one rather than on the one before.
+    // stopped on the next one rather than on the one before - while the race
+    // goes on for the other player.
     const s = session('a', true);
     for (let i = 0; i < MOVE_LIMIT; i++) {
       expect(s.submitLocal('slide', { tile: anyLegalTile(s.currentState, 0) }).accepted).toBe(true);
     }
     expect(s.currentState.moves).toEqual([MOVE_LIMIT, 0]);
     expect(isSolved(s.currentState.boards[0] as readonly number[])).toBe(false);
-    expect(s.status.kind).toBe(GameStatusKind.DRAW);
+    expect(s.status.kind).toBe(GameStatusKind.IN_PROGRESS);
     expect(s.submitLocal('slide', { tile: anyLegalTile(s.currentState, 0) }).accepted).toBe(false);
   });
 
@@ -320,9 +349,10 @@ describe('sliding puzzle conformance', () => {
       const cell = options[random.nextInt(options.length)] as number;
       return { type: 'slide', payload: { tile: board[cell] as number } };
     },
-    // Random play never solves a fifteen-puzzle, so the race runs to the move
-    // limit: one budget of MOVE_LIMIT slides emptied while the driver hands out
-    // roughly half the plies to each player, plus room for the imbalance.
+    // Random play never solves a fifteen-puzzle, so the race runs until BOTH
+    // budgets are empty. Once one player is frozen `currentTurn` names the
+    // other, so the driver spends no plies on the frozen side: exactly
+    // MOVE_LIMIT * 2 plies, and a margin.
     maxPlies: MOVE_LIMIT * 2 + 200,
   };
 

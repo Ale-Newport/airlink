@@ -538,6 +538,41 @@ export function legalMovesFrom(state: Position, from: number): ChessMove[] {
   return generate(state, from, false);
 }
 
+/**
+ * Can the side to move take en passant on `position.epTarget` right now?
+ *
+ * FIDE 9.2: two positions are the same for repetition only if the same moves
+ * are possible in both, and the right to take en passant counts as one of those
+ * moves only when the capture is really available. Every double pawn push used
+ * to record its square regardless, so the position after 1. e4 - where no black
+ * pawn is anywhere near e3 - hashed differently from the identical position
+ * reached again by shuffling knights, and that first occurrence never counted
+ * towards a threefold. A game that opened with a double push, which is nearly
+ * every game, needed the position four times before it was drawn.
+ *
+ * So the square is kept only when an enemy pawn stands beside the one that
+ * advanced AND the capture is legal - a pawn pinned to its king along the rank
+ * cannot take, and then the right does not exist either. The full legal-move
+ * check is the same `generate` that validateAction uses, so this and the moves
+ * actually offered can never disagree.
+ */
+function enPassantPossible(position: Position): boolean {
+  const target = position.epTarget;
+  // The capturing pawns stand on the rank of the pawn that advanced: one rank
+  // beyond the target, seen from the side that just moved.
+  const rank = (target >> 3) + (position.turn === 0 ? -1 : 1);
+  const file = target & 7;
+  const pawn = makePiece(position.turn, PAWN);
+  for (const df of [-1, 1]) {
+    const f = file + df;
+    if (f < 0 || f > 7) continue;
+    const from = rank * 8 + f;
+    if (at(position.board, from) !== pawn) continue;
+    if (generate(position, from, false).some((m) => m.to === target)) return true;
+  }
+  return false;
+}
+
 function hasAnyLegalMove(position: Position): boolean {
   return generate(position, -1, true).length > 0;
 }
@@ -639,10 +674,12 @@ function applyMove(state: ChessState, move: ChessMove): ChessState {
   castling &= ALL_CASTLING;
 
   const rankDelta = (move.to >> 3) - (move.from >> 3);
-  const epTarget = type === PAWN && (rankDelta === 2 || rankDelta === -2) ? (move.from + move.to) >> 1 : -1;
+  const passed = type === PAWN && (rankDelta === 2 || rankDelta === -2) ? (move.from + move.to) >> 1 : -1;
+  const turn = opposite(us);
+  // Recorded only when the reply can actually use it - see `enPassantPossible`.
+  const epTarget = passed >= 0 && enPassantPossible({ board, turn, castling, epTarget: passed }) ? passed : -1;
 
   const halfmove = type === PAWN || captured ? 0 : state.halfmove + 1;
-  const turn = opposite(us);
   const hash = positionHash(board, turn, castling, epTarget);
 
   return withResult({
@@ -671,7 +708,11 @@ function decodePromotion(value: CborValue | undefined): PromotionPiece | undefin
 export const chess: GameDefinition<ChessState, ChessAction> = {
   id: 'chess',
   name: 'Chess',
-  protocolVersion: 1,
+  // 2: the en passant square is recorded only when a capture is possible (see
+  // `enPassantPossible`). That changes the state and its repetition hashes after
+  // almost every double push, so a build on 1 and a build on 2 would disagree
+  // about the very first position - the bump keeps them from being matched.
+  protocolVersion: 2,
   mode: GameMode.TURN_BASED,
   minPlayers: 2,
   maxPlayers: 2,

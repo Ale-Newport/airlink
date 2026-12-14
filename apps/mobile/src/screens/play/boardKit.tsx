@@ -43,6 +43,59 @@ export function useBoardCap(phoneMax: number, height: number, chrome: number): n
   return Math.max(phoneMax, Math.min(Math.round(phoneMax * TABLET_GROWTH), height - chrome));
 }
 
+/**
+ * The cell size and the board size for a grid of square cells.
+ *
+ * Every grid board had its own copy of this sum, and every copy went wrong the
+ * same way: flexbox wraps a row on `>` and not on `>=`, so a row of cells that
+ * comes to EXACTLY the inner width of the surface does not reliably fit in it.
+ * One sub-pixel of rounding - or, as it was for months, a hairline border the
+ * sum did not know about - sends the last column onto a line of its own, and
+ * an 8x8 board is drawn as seven columns and a ragged ninth row.
+ *
+ * So the cell is floored to whole points and the board is sized back UP from
+ * it, never the other way round: the surface is then precisely `columns`
+ * cells, the gaps between them and its own padding, all whole numbers, and no
+ * wider than the box it was given. It is fitted to both directions at once,
+ * because the room does not scroll - a board sized from the width alone runs
+ * off the bottom of a short box, which is exactly what a phone with the result
+ * card showing is.
+ *
+ * `minCell` is a floor on the CELL. It wins over the box: a board whose cells
+ * are its touch targets (Memory Duel) would rather overflow a cramped box than
+ * shrink its cards below 44pt. Every other board leaves it at one point, which
+ * only keeps the arithmetic positive.
+ */
+export function fitGrid({
+  width,
+  height,
+  columns,
+  rows = columns,
+  gap,
+  padding,
+  minCell = 1,
+}: {
+  /** The widest the board may be, already capped. */
+  width: number;
+  /** The tallest the board may be, after the chrome around it. */
+  height: number;
+  columns: number;
+  rows?: number;
+  gap: number;
+  /** Inside the surface, on every side. */
+  padding: number;
+  minCell?: number;
+}): { cell: number; width: number; height: number } {
+  const across = (width - padding * 2 - gap * (columns - 1)) / columns;
+  const down = (height - padding * 2 - gap * (rows - 1)) / rows;
+  const cell = Math.max(minCell, Math.floor(Math.min(across, down)));
+  return {
+    cell,
+    width: cell * columns + gap * (columns - 1) + padding * 2,
+    height: cell * rows + gap * (rows - 1) + padding * 2,
+  };
+}
+
 export interface Ink {
   /** The device's own player. */
   readonly mine: string;
@@ -180,6 +233,16 @@ export function PlayerBar({
  * `size` is computed by the renderer from the width the room hands it, never
  * measured, so the board is laid out correctly on its very first frame instead
  * of appearing at the wrong size and snapping.
+ *
+ * The hairline is drawn OVER the board, as an overlay that takes no touches,
+ * rather than as the surface's own border. A border is inside the width in
+ * React Native, so it took a hairline off each side of the space the cells had
+ * been sized for - and since `fitGrid` sizes a row of cells to the inner width
+ * exactly, that third of a point was enough to wrap the last column of
+ * Reversi and Memory Duel onto a new row on every iPhone, and Tic-Tac-Toe's on
+ * some iPads. Drawn on top, the line costs the layout nothing: the inside of
+ * the surface is `size` less its padding, which is the number every renderer
+ * computes with.
  */
 export function BoardSurface({
   size,
@@ -205,8 +268,6 @@ export function BoardSurface({
           alignSelf: 'center',
           borderRadius: theme.radius.lg,
           backgroundColor: theme.colors.surface,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: theme.colors.separator,
           padding: padded ? theme.spacing.sm : 0,
           overflow: 'hidden',
         },
@@ -214,6 +275,17 @@ export function BoardSurface({
       ]}
     >
       {children}
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            borderRadius: theme.radius.lg,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: theme.colors.separator,
+          },
+        ]}
+      />
     </View>
   );
 }

@@ -61,11 +61,13 @@ export function lerpFor(gameId: string): UnknownLerp {
  * Project every frame into a geometry object on a shared value.
  *
  * `project` must be cheap and must return a flat object of numbers: it runs
- * sixty times a second, and Skia binds its keys straight to drawing props.
+ * sixty times a second, and Skia binds its keys straight to drawing props. It
+ * is told how long the frame was (0 for the first), for a board that moves
+ * something itself between snapshots - a guest's own paddle or mallet.
  */
 export function useSkiaGeometry<TGeometry extends object>(
   frames: FrameFeed<unknown> | null,
-  project: (state: unknown) => TGeometry | null,
+  project: (state: unknown, deltaMs: number) => TGeometry | null,
   initial: TGeometry,
 ): SharedValue<TGeometry> {
   const geometry = useSharedValue<TGeometry>(initial);
@@ -76,10 +78,10 @@ export function useSkiaGeometry<TGeometry extends object>(
 
   useEffect(() => {
     if (!frames) return;
-    const first = projectRef.current(frames.current());
+    const first = projectRef.current(frames.current(), 0);
     if (first) geometry.value = first;
-    return frames.subscribe((state) => {
-      const next = projectRef.current(state);
+    return frames.subscribe((state, deltaMs) => {
+      const next = projectRef.current(state, deltaMs);
       if (next) geometry.value = next;
     });
   }, [frames, geometry]);
@@ -158,4 +160,80 @@ export function throttledInput<TPayload extends CborValue>(
       pending = null;
     },
   };
+}
+
+/**
+ * How long the host may show a different input from the one this thumb is
+ * giving before it is sent again. Longer than a round trip plus the guest's
+ * interpolation delay, so an input that is merely on its way is never doubled.
+ */
+const RESEND_AFTER_MS = 500;
+
+/**
+ * Keep the host's copy of this player's input in step with the thumb.
+ *
+ * An input sent while the link was down is applied on this phone and never
+ * reaches the host - and the next board from the host takes it back. Nothing
+ * else would ever send it again: a paddle whose release went missing ran into
+ * the wall and stayed there, pressed by nobody, until the thumb happened to
+ * press again. So the frames are watched: when the host's board (what a guest
+ * draws from) has disagreed with what the thumb is doing for longer than an
+ * input takes to land, the current input goes out again. Inputs are idempotent
+ * - "heading up", "aim here" - so a spare copy costs a few bytes and nothing
+ * else.
+ *
+ * `wanted` returns null when there is nothing to hold the host to (no finger
+ * down on an aim-by-position game).
+ */
+export function useInputResend<T>(
+  frames: FrameFeed<unknown> | null,
+  live: boolean,
+  options: {
+    readonly wanted: () => T | null;
+    readonly held: (state: unknown) => T | null;
+    readonly same: (a: T, b: T) => boolean;
+    readonly send: (value: T) => void;
+  },
+): void {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  useEffect(() => {
+    if (!frames || !live) return;
+    // The link has just come back (or the board just opened): a difference
+    // now is not an input in flight, so the first one goes out at once.
+    let since: number | null = null;
+    let fresh = true;
+    /** The input the clock is running for (by identity): a NEW one gets its full time. */
+    let timing: T | null = null;
+    return frames.subscribe((state) => {
+      const { wanted, held, same, send } = optionsRef.current;
+      const want = wanted();
+      const have = state ? held(state) : null;
+      if (want === null || have === null || same(want, have)) {
+        since = null;
+        timing = null;
+        fresh = false;
+        return;
+      }
+      const now = Date.now();
+      if (fresh) {
+        fresh = false;
+        since = now;
+        timing = want;
+        send(want);
+        return;
+      }
+      // Still moving - a finger dragging an aim across the table - is input on
+      // its way, not input lost.
+      if (since === null || want !== timing) {
+        since = now;
+        timing = want;
+        return;
+      }
+      if (now - since < RESEND_AFTER_MS) return;
+      since = now;
+      send(want);
+    });
+  }, [frames, live]);
 }

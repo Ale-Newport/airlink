@@ -690,3 +690,42 @@ describe('pool conformance', () => {
     }
   });
 });
+
+describe('pool records the shot a table came from', () => {
+  it('stores the last shot, quantised as on the wire, and keeps it through a snapshot', () => {
+    const start = fresh();
+    expect(start.lastShot).toBeNull();
+    expect(pool.encodeState(start)).not.toHaveProperty('l');
+    const after = shoot(start, 'a', 0.1234, 0.6789);
+    expect(after.lastShot).toEqual({ angle: 0.123, power: 0.679 });
+    const back = pool.decodeState(pool.encodeState(after));
+    expect(back).toEqual(after);
+    expect(hash(back)).toBe(hash(after));
+  });
+
+  it('reads a snapshot from a build that did not send it as "no shot recorded"', () => {
+    const after = shoot(fresh(), 'a', 1, 0.5);
+    const { l: _l, ...older } = pool.encodeState(after) as Record<string, never>;
+    expect(pool.decodeState(older).lastShot).toBeNull();
+    for (const l of [[1], [7000, 500], [100, 1001], 'shot']) {
+      expect(() => pool.decodeState({ ...(pool.encodeState(after) as object), l } as never)).toThrow();
+    }
+  });
+
+  it("lets a guest whose snapshot overtook the host's shot replay exactly that shot", () => {
+    // The guest's last shot, then the host's: the guest holds the table after
+    // its own shot when the host's board arrives - before the host's action.
+    const guestShot = shoot(shoot(fresh(), 'a', 4.712, 1), 'b', 0.3, 0.2);
+    const hostTurn = guestShot.players[guestShot.turnIndex] as string;
+    const hostBoard = pool.decodeState(pool.encodeState(shoot(guestShot, hostTurn, 2.5, 0.8)));
+    expect(hostBoard.shots).toBe(guestShot.shots + 1);
+
+    // What the screen does: replay `lastShot` on the table from before, with
+    // the game's own tick, and land on the host's table to the bit.
+    const shot = hostBoard.lastShot;
+    expect(shot).not.toBeNull();
+    let replay = poolBeginShot(guestShot, shot?.angle ?? 0, shot?.power ?? 0);
+    for (let i = 0; i < 4000 && replay.shooting; i++) replay = pool.tick?.(replay, ctx) ?? replay;
+    expect(hash(replay)).toBe(hash(hostBoard));
+  });
+});

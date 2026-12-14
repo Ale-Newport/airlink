@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import type { PlayerId } from '@airlink/games';
-import { Label, haptic, useTheme } from '../../../ui/index.js';
+import { FontScaleCap, Label, haptic, useTheme } from '../../../ui/index.js';
 import { MIN_TARGET, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
@@ -134,6 +134,8 @@ const COMPACT_HEIGHT = 340;
 const REVIEW_OPTION = 32;
 /** Under this the prompt is not drawn at all: a sliver of a flag is not a flag. */
 const MIN_PROMPT = 28;
+/** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
+const BOARD_TEXT_SCALE = 1.35;
 
 export function QuizDuelBoard({
   state,
@@ -204,8 +206,17 @@ export function QuizDuelBoard({
   const gap = theme.spacing.sm;
   const column = Math.min(width, MAX_WIDTH);
   const compact = height < COMPACT_HEIGHT;
+  // The named rows are lines of type, so they are as tall as the system text
+  // size draws them. Measured at 1x, a large-text phone ran the status lines
+  // off the bottom of the box, where the clip below cut them in half.
+  const textScale = Math.min(BOARD_TEXT_SCALE, Math.max(1, useWindowDimensions().fontScale));
+  const roundH = Math.ceil(ROUND_H * textScale);
+  const statusH = Math.ceil(STATUS_H * textScale);
   const chrome =
-    (finished ? BAR_FINISHED_H : BAR_H) + theme.spacing.md + (compact ? 0 : ROUND_H) + STATUS_H;
+    Math.ceil((finished ? BAR_FINISHED_H : BAR_H) * textScale) +
+    theme.spacing.md +
+    (compact ? 0 : roundH) +
+    statusH;
   const available = Math.max(0, height - chrome);
   const gaps = gap * (QUIZ_OPTIONS - 1);
   const floor = finished ? REVIEW_OPTION : MIN_TARGET;
@@ -319,7 +330,7 @@ export function QuizDuelBoard({
       <View style={{ height: theme.spacing.md }} />
 
       {compact ? null : (
-        <View style={{ height: ROUND_H }}>
+        <View style={{ height: roundH }}>
           <Label variant="caption" tone="tertiary" align="center" numberOfLines={1}>
             {finished
               ? playText.quizDuel.finished(QUIZ_ROUNDS)
@@ -333,24 +344,28 @@ export function QuizDuelBoard({
       <View style={{ height: slot, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         {showPrompt && question !== undefined ? (
           <Animated.View key={displayed} entering={FadeIn.duration(theme.motion.quick)}>
-            <Label
-              accessibilityRole="text"
-              // A lone flag has no words in it, so the question is spoken here
-              // instead of being printed beside four country names that already
-              // say what is being asked.
-              accessibilityLabel={glyph ? playText.quizDuel.whichFlag : question.prompt}
-              align="center"
-              numberOfLines={glyph ? 1 : 4}
-              style={{
-                fontSize: promptSize,
-                lineHeight: promptSize * (glyph ? 1.15 : 1.35),
-                fontWeight: glyph ? '400' : '600',
-                letterSpacing: glyph ? 0 : -0.3,
-                color: theme.colors.text,
-              }}
-            >
-              {question.prompt}
-            </Label>
+            {/* Sized to the slot above, so the system text size must not scale
+                it a second time: that is what pushed the prompt out of it. */}
+            <FontScaleCap max={1}>
+              <Label
+                accessibilityRole="text"
+                // A lone flag has no words in it, so the question is spoken here
+                // instead of being printed beside four country names that already
+                // say what is being asked.
+                accessibilityLabel={glyph ? playText.quizDuel.whichFlag : question.prompt}
+                align="center"
+                numberOfLines={glyph ? 1 : 4}
+                style={{
+                  fontSize: promptSize,
+                  lineHeight: promptSize * (glyph ? 1.15 : 1.35),
+                  fontWeight: glyph ? '400' : '600',
+                  letterSpacing: glyph ? 0 : -0.3,
+                  color: theme.colors.text,
+                }}
+              >
+                {question.prompt}
+              </Label>
+            </FontScaleCap>
           </Animated.View>
         ) : null}
       </View>
@@ -435,7 +450,7 @@ export function QuizDuelBoard({
       {/* One line each, kept to one line: a long country name or a long friend
           cannot then push this block past the height reserved for it, and the
           height is reserved so the options do not move as the lines change. */}
-      <View style={{ height: STATUS_H, justifyContent: 'center' }}>
+      <View style={{ height: statusH, justifyContent: 'center' }}>
         {revealLine === null ? null : (
           <Label variant="footnote" tone="secondary" align="center" numberOfLines={1}>
             {revealLine}

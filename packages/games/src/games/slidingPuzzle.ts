@@ -107,13 +107,20 @@ export const SOLVED: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
 export const SHUFFLE_MOVES = 160;
 
 /**
- * Slides each player may make before the race is abandoned as a draw.
+ * Slides each player may make.
  *
  * This is a stop on the reducer, not a rule anyone will meet: the hardest
  * fifteen-puzzle takes 80 moves optimally and a human fumbling through one
  * rarely passes 200. Without it a game where both players simply stop trying
  * never terminates, and random play - which solves a fifteen-puzzle roughly
  * never - would run for ever.
+ *
+ * Running out freezes only the player who ran out. The race is a draw only
+ * once BOTH budgets are empty with neither board solved; until then the other
+ * player may still finish and win. Ending the whole race on the first empty
+ * budget, which is what this used to do, handed a losing player a way to force
+ * a draw: burn the remaining slides on one tile, back and forth, and the
+ * opponent two slides from home is stopped dead.
  */
 export const MOVE_LIMIT = 400;
 
@@ -222,14 +229,29 @@ function solvedBy(state: SlidingPuzzleState): number {
   return state.boards.findIndex((board) => isSolved(board));
 }
 
+/** True once `index` has spent every slide in their budget. */
+function outOfMoves(state: SlidingPuzzleState, index: number): boolean {
+  return (state.moves[index] ?? 0) >= MOVE_LIMIT;
+}
+
+/** Nobody can slide any more and nobody got home: see MOVE_LIMIT. */
+function everyoneOutOfMoves(state: SlidingPuzzleState): boolean {
+  return state.players.every((_, index) => outOfMoves(state, index));
+}
+
 function isOver(state: SlidingPuzzleState): boolean {
-  return solvedBy(state) >= 0 || state.moves.some((n) => n >= MOVE_LIMIT);
+  return solvedBy(state) >= 0 || everyoneOutOfMoves(state);
 }
 
 export const slidingPuzzle: GameDefinition<SlidingPuzzleState, SlidingPuzzleAction> = {
   id: 'sliding-puzzle',
   name: 'Sliding Puzzle Race',
-  protocolVersion: 1,
+  /**
+   * 2: an empty move budget freezes one player instead of ending the race. A
+   * build on 1 would refuse the survivor's next slide, so the two must not be
+   * matched - capability exchange drops the game instead.
+   */
+  protocolVersion: 2,
   mode: GameMode.TURN_BASED,
   minPlayers: 2,
   maxPlayers: 2,
@@ -255,7 +277,7 @@ export const slidingPuzzle: GameDefinition<SlidingPuzzleState, SlidingPuzzleActi
     const board = state.boards[index];
     if (!board) return invalid('that player has no board');
     if (isSolved(board)) return invalid('that board is already solved');
-    if ((state.moves[index] ?? 0) >= MOVE_LIMIT) return invalid('that player is out of moves');
+    if (outOfMoves(state, index)) return invalid('that player is out of moves');
 
     const tile = action.payload?.tile;
     if (!Number.isInteger(tile) || tile < 1 || tile > CELL_COUNT - 1) return invalid('tile must be 1-15');
@@ -291,24 +313,30 @@ export const slidingPuzzle: GameDefinition<SlidingPuzzleState, SlidingPuzzleActi
       const champion = state.players[winnerIndex];
       if (champion) return { kind: GameStatusKind.WON, winners: [champion], reason: 'first to solve the puzzle' };
     }
-    // The race stops the moment either budget empties. Letting the survivor
-    // carry on alone was the alternative, and it loses twice over: the race it
-    // would then win is one the other player is no longer in, and it doubles the
-    // worst case the reducer has to be able to reach the end of.
-    if (state.moves.some((n) => n >= MOVE_LIMIT)) {
-      return { kind: GameStatusKind.DRAW, reason: 'the move limit was reached' };
+    // A draw only when BOTH budgets are empty. One empty budget freezes that
+    // player alone - see MOVE_LIMIT - so the other is still racing, against
+    // the clock of their own remaining slides rather than against a forfeit.
+    if (everyoneOutOfMoves(state)) {
+      return { kind: GameStatusKind.DRAW, reason: 'both players ran out of moves' };
     }
     return { kind: GameStatusKind.IN_PROGRESS };
   },
 
   /**
-   * Always null: both players may slide at any moment, so there is never a
-   * single player who is "to move". A UI reading this must offer the local
-   * player their board whenever `status` is still in progress rather than
-   * waiting to be told it is their go.
+   * Null while both players may slide, so there is never a single player who
+   * is "to move". A UI reading this must offer the local player their board
+   * whenever `status` is still in progress rather than waiting to be told it is
+   * their go.
+   *
+   * Once one player is out of moves the other is the only one who CAN move, and
+   * then this says so: it is true, it lets the room say who the frozen player
+   * is waiting on, and it stops a driver that picks "anyone" from picking the
+   * player who can do nothing.
    */
-  currentTurn(): PlayerId | null {
-    return null;
+  currentTurn(state): PlayerId | null {
+    if (isOver(state)) return null;
+    const able = state.players.filter((_, index) => !outOfMoves(state, index));
+    return able.length === 1 ? (able[0] ?? null) : null;
   },
 
   encodeState(state): CborValue {

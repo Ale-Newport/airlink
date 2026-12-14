@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { encodeCbor } from '@airlink/core';
+import { encodeCbor, type CborValue } from '@airlink/core';
 import { GameStatusKind, SeededGameRandom, createContext } from '../src/engine.js';
 import { pool, poolBeginShot, type PoolAction, type PoolState } from '../src/games/pool.js';
 
@@ -25,8 +25,15 @@ const SEEDS = 50;
 const MAX_SHOTS = 40;
 const PLAYERS = ['p1', 'p2'];
 
-const hashOf = (state: PoolState): string =>
-  createHash('sha256').update(encodeCbor(pool.encodeState(state))).digest('hex').slice(0, 16);
+/**
+ * The table, as the fixture was recorded. `l` - the record of the last shot,
+ * added to the state later - is left out: it is bookkeeping for the screen,
+ * not physics, and leaving it out keeps the original recording the reference.
+ */
+const hashOf = (state: PoolState): string => {
+  const { l: _lastShot, ...table } = pool.encodeState(state) as Record<string, CborValue>;
+  return createHash('sha256').update(encodeCbor(table)).digest('hex').slice(0, 16);
+};
 
 /** Every shot of one seeded game, resolved the way `applyAction` does it. */
 function playGame(seed: number): string[] {

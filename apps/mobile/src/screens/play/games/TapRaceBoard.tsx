@@ -194,11 +194,18 @@ export function TapRaceBoard({
       haptic('impactLight');
       return;
     }
+    // The window is shut by the clock, not by the interval noticing. That only
+    // looks ten times a second - later still on a busy thread - and every tap
+    // in between used to be counted, after twenty seconds were up.
+    if (Date.now() - startedAt.current >= ROUND_MS) {
+      finish();
+      return;
+    }
     taps.current += 1;
     // Deliberately no haptic and no state write per tap. The taptic engine
     // cannot keep up with ten a second and neither can React; the number
     // updating on the interval is the feedback.
-  }, [round]);
+  }, [finish, round]);
 
   // The floor is one legal target, not two. The room hands a finished game a
   // box a little over half the height it had - the result card takes the rest -

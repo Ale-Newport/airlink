@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
-import { Button, Label, useTheme } from '../../../ui/index.js';
+import { Button, FontScaleCap, Label, useTheme } from '../../../ui/index.js';
 import { Cell, Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
@@ -92,6 +92,9 @@ const SIGN = 'sign';
 const DELETE = 'delete';
 const KEYS: readonly string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', SIGN, '0', DELETE];
 
+/** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
+const BOARD_TEXT_SCALE = 1.35;
+
 /** Digits an answer may have. Taken from the bound rather than assumed to be 4. */
 const MAX_DIGITS = String(MAX_ANSWER_VALUE).length;
 
@@ -139,15 +142,23 @@ export function QuickMathBoard({
   // with that is what stole the touches from every drag game.
   const gap = theme.spacing.sm;
   const font = theme.typography;
+  /*
+   * The rows of ordinary type below grow with the system text size, so they are
+   * budgeted at the size they will be drawn. The sum and the entry line do not:
+   * their size is computed from the box, and they are drawn with scaling off -
+   * a 56pt sum the system then enlarged to 75 is exactly what clipped.
+   */
+  const textScale = Math.min(BOARD_TEXT_SCALE, Math.max(1, useWindowDimensions().fontScale));
 
   // Each block below the problem, at the height it takes when it is at its
   // tallest. `Button` puts its reason inside its own frame, so Submit's slot has
   // to hold both; the two are added here and the slot is pinned to that height
   // in the JSX, so a reason coming and going as the player types does not shunt
   // the keypad up and down under their finger.
-  const barHeight = theme.spacing.sm * 2 + font.footnote.lineHeight + font.caption.lineHeight;
-  const submitBlock = theme.spacing.md * 2 + 4 + font.headline.lineHeight + theme.spacing.xs + font.footnote.lineHeight;
-  const hintHeight = theme.spacing.md + font.footnote.lineHeight;
+  const barHeight = theme.spacing.sm * 2 + (font.footnote.lineHeight + font.caption.lineHeight) * textScale;
+  const submitBlock =
+    theme.spacing.md * 2 + 4 + font.headline.lineHeight * textScale + theme.spacing.xs + font.footnote.lineHeight * textScale;
+  const hintHeight = theme.spacing.md + font.footnote.lineHeight * textScale;
   const chrome = barHeight + MIN_TARGET + theme.spacing.md * 2 + submitBlock + hintHeight;
 
   /** All that the problem and the keypad have to share. */
@@ -171,7 +182,7 @@ export function QuickMathBoard({
   // What the problem actually gets, once the keypad has taken its share - which
   // is the number the sum is sized against, so it cannot be drawn too big to fit.
   const problemBox = Math.max(0, spare - (key * 4 + gap * 3));
-  const captionBlock = font.caption.lineHeight + theme.spacing.sm;
+  const captionBlock = font.caption.lineHeight * textScale + theme.spacing.sm;
   const problemSize = Math.max(
     MIN_PROBLEM_SIZE,
     Math.min(width * 0.16, (problemBox - captionBlock) / 1.2, MAX_PROBLEM_SIZE),
@@ -251,21 +262,23 @@ export function QuickMathBoard({
             <Label variant="caption" tone="tertiary">
               {playText.quickMath.problem(state.round + 1, QUICK_MATH_ROUNDS)}
             </Label>
-            <Label
-              accessibilityRole="text"
-              accessibilityLabel={spoken(problem)}
-              numberOfLines={1}
-              style={{
-                marginTop: theme.spacing.sm,
-                fontSize: problemSize,
-                lineHeight: problemSize * 1.2,
-                fontWeight: '700',
-                letterSpacing: -0.5,
-                color: theme.colors.text,
-              }}
-            >
-              {problemText(problem)}
-            </Label>
+            <FontScaleCap max={1}>
+              <Label
+                accessibilityRole="text"
+                accessibilityLabel={spoken(problem)}
+                numberOfLines={1}
+                style={{
+                  marginTop: theme.spacing.sm,
+                  fontSize: problemSize,
+                  lineHeight: problemSize * 1.2,
+                  fontWeight: '700',
+                  letterSpacing: -0.5,
+                  color: theme.colors.text,
+                }}
+              >
+                {problemText(problem)}
+              </Label>
+            </FontScaleCap>
           </>
         )}
       </View>
@@ -286,16 +299,18 @@ export function QuickMathBoard({
         }}
       >
         <Animated.View key={String(shown)} entering={ZoomIn.duration(theme.motion.instant)}>
-          <Label
-            style={{
-              fontSize: entrySize,
-              lineHeight: entrySize * 1.2,
-              fontWeight: '600',
-              color: shown === null ? theme.colors.textTertiary : theme.colors.text,
-            }}
-          >
-            {shown === null ? playText.quickMath.noAnswerYet : String(shown)}
-          </Label>
+          <FontScaleCap max={1}>
+            <Label
+              style={{
+                fontSize: entrySize,
+                lineHeight: entrySize * 1.2,
+                fontWeight: '600',
+                color: shown === null ? theme.colors.textTertiary : theme.colors.text,
+              }}
+            >
+              {shown === null ? playText.quickMath.noAnswerYet : String(shown)}
+            </Label>
+          </FontScaleCap>
         </Animated.View>
       </View>
 

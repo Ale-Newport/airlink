@@ -20,6 +20,14 @@
  * chunk per message; the moment it migrates to Wi-Fi the same transfer starts
  * sending runs of 64, i.e. 16 KB per message, with no restart and no change to
  * the bitmap.
+ *
+ * Which is also why the grid on a Bluetooth link does NOT follow the datagram
+ * size of the moment. The L2CAP fast path opens about a second after a link
+ * does and can close again at any time, falling back to 180-byte GATT writes;
+ * a grid cut to fit one 64 KB L2CAP datagram would turn every message after
+ * such a fallback into 360 fragments that ride or die together. A small grid
+ * costs nothing on the fast path, because runs coalesce it, and keeps the slow
+ * path workable.
  */
 import { hash256 } from '../crypto/primitives.js';
 import { ByteWriter } from '../util/varint.js';
@@ -53,21 +61,34 @@ export interface ChunkSizingInput {
 }
 
 /**
+ * Largest grid chosen for a link that is not genuinely fast, whatever its
+ * datagrams are like at the moment. A chunk is the smallest message the sender
+ * can ever fall back to, and this is about twenty-five GATT datagrams.
+ */
+const MAX_SLOW_LINK_CHUNK_BYTES = 4 * 1024;
+
+/**
  * Pick the grid size for a new transfer.
  *
- * The starting point is "one chunk per datagram": on BLE that keeps a
- * retransmission cheap and makes progress visible immediately. A link that is
- * genuinely fast gets a much larger grid, but only if its datagrams are also
- * large - a transport that calls itself high-bandwidth while handing us
- * 180-byte datagrams is Bluetooth wearing a hat, and sizing a 16 KB chunk for
- * it would mean 95 fragments riding or dying together.
+ * On a link that is not genuinely fast - Bluetooth, GATT or L2CAP - the grid is
+ * the smallest one whose longest run still fills a datagram: 256 bytes on GATT,
+ * which keeps a retransmission cheap and progress visible immediately, and
+ * 1 KB on the L2CAP fast path, where 64 chunks then make one 64 KB message.
+ * Never more than MAX_SLOW_LINK_CHUNK_BYTES, because - see the top of this file -
+ * the fast path can close under the transfer and leave it on GATT.
+ *
+ * A link that is genuinely fast gets a much larger grid, but only if its
+ * datagrams are also large - a transport that calls itself high-bandwidth while
+ * handing us 180-byte datagrams is Bluetooth wearing a hat, and sizing a 16 KB
+ * chunk for it would mean 95 fragments riding or dying together.
  */
 export function chooseChunkSize(input: ChunkSizingInput): number {
   const header = chunkHeaderBytes(input.transferIdLength);
   const perDatagram = Math.max(0, input.datagramBytes - DATAGRAM_FRAMING_OVERHEAD - header);
   const perMessage = Math.max(0, input.payloadBudget - header);
 
-  let size = clamp(perDatagram, FILE_LIMITS.minChunkBytes, FILE_LIMITS.maxChunkBytes);
+  let size = FILE_LIMITS.minChunkBytes as number;
+  while (size < MAX_SLOW_LINK_CHUNK_BYTES && size * FILE_LIMITS.maxRunChunks < perDatagram) size *= 2;
   if (input.isHighBandwidth && perDatagram >= 1024) {
     size = clamp(Math.min(perMessage, 16 * 1024), size, FILE_LIMITS.maxChunkBytes);
   }
@@ -85,26 +106,46 @@ export function chooseChunkSize(input: ChunkSizingInput): number {
 }
 
 /**
+ * How far past one datagram a chunk message may grow on a link that has shown
+ * it is not losing anything. See `chooseRunLength`.
+ *
+ * About twenty-five GATT datagrams. Large enough that the per-message costs -
+ * the 100-odd bytes of framing and header, a transport acknowledgement in the
+ * other direction, one write on the receiver's disk - stop mattering; small
+ * enough that a dozen of them in flight is about a second of Bluetooth, so a
+ * chat message queued behind them is not noticeably late.
+ */
+export const MAX_FRAGMENTED_MESSAGE_BYTES = 4 * 1024;
+
+/**
  * How many adjacent grid chunks to put in one message on the link as it is
  * right now. Recomputed per message, which is what makes a mid-flight transport
  * upgrade free.
  *
- * The rule is: one chunk message, one datagram. The session below will happily
- * fragment a 16 KB message across ninety-five Bluetooth datagrams, but those
- * ninety-five ride or die together - one lost fragment and the whole 16 KB is
- * sent again. Keeping a message inside a datagram is what makes the protocol
- * usable on a bad link, and it costs a fast link nothing, because a fast link's
- * datagrams are large.
+ * The baseline rule is: one chunk message, one datagram. The session below
+ * will happily fragment a 16 KB message across ninety-five Bluetooth datagrams,
+ * but those ninety-five ride or die together - one lost fragment and the whole
+ * 16 KB is sent again. Keeping a message inside a datagram is what makes the
+ * protocol usable on a bad link, and it costs a fast link nothing, because a
+ * fast link's datagrams are large.
+ *
+ * On a link that is NOT losing anything, though, the rule is all cost: on GATT
+ * a 256-byte chunk is already two datagrams, a third of every message is
+ * overhead, and the receiver pays a disk write per quarter-kilobyte. So the
+ * sender may pass `messageBytes`, a size it has earned by watching the link
+ * deliver cleanly (see OutgoingTransfer), and a message may then span that many
+ * bytes of datagrams instead of one.
  */
 export function chooseRunLength(
   chunkSize: number,
   payloadBudget: number,
   datagramBytes: number,
   transferIdLength: number,
+  messageBytes = 0,
 ): number {
   const header = chunkHeaderBytes(transferIdLength);
   const perDatagram = datagramBytes - DATAGRAM_FRAMING_OVERHEAD - header;
-  const usable = Math.min(payloadBudget - header, perDatagram);
+  const usable = Math.min(payloadBudget - header, Math.max(perDatagram, messageBytes));
   // A single grid chunk that does not fit is still sent: the grid was chosen on
   // a different link, and fragmentation is the lesser evil against stalling.
   if (usable < chunkSize) return 1;

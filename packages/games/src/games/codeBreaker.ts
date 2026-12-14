@@ -67,6 +67,16 @@
  * it is, the guaranteed draw is a property of these rules and not an accident,
  * and codeBreaker.test.ts pins it so that it cannot quietly stop being known.
  *
+ * What IS done is the part that needs no protocol: the screen does not draw the
+ * opponent's pegs while the game is on - only how close each of their guesses
+ * came - so the leader's break is not sitting in front of the trailing player
+ * to be copied, and the equalising guess has to be worked out like any other.
+ * Read that way the draw is the rule it was meant to be: two players who broke
+ * the code in the same number of guesses tied. It is a screen, not a lock - a
+ * modified client can still read the pegs out of the state, as it can read the
+ * code itself - so the same "a cheat robs only themselves" argument as above
+ * applies, and the commitment described here remains the real repair.
+ *
  * ---------------------------------------------------------------------------
  * DETERMINISM
  * ---------------------------------------------------------------------------

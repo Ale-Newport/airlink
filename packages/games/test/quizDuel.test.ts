@@ -130,6 +130,25 @@ describe('quiz duel questions', () => {
     expect([...kinds].sort()).toEqual(['capital', 'largest', 'region']);
   });
 
+  it('never offers a country that straddles two regions as a wrong region answer', () => {
+    // Turkey and Kazakhstan reach into Europe, Egypt into Asia, Indonesia into
+    // Oceania. Offered as the wrong answer to "which is in Europe?", Turkey
+    // would be a second right one, and the player who knew that would be marked
+    // wrong for it.
+    const straddlers = new Set(['Turkey', 'Kazakhstan', 'Egypt', 'Indonesia']);
+    let asked = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      for (const q of geographyDuel.createInitialState({ ...setup, seed }).questions) {
+        if (!q.prompt.startsWith('Which of these countries is in')) continue;
+        asked += 1;
+        q.options.forEach((name, index) => {
+          if (index !== q.answer) expect(straddlers.has(name)).toBe(false);
+        });
+      }
+    }
+    expect(asked).toBeGreaterThan(100);
+  });
+
   it('marks the genuinely largest country and the genuinely right region', () => {
     for (let seed = 1; seed <= 30; seed++) {
       for (const q of geographyDuel.createInitialState({ ...setup, seed }).questions) {

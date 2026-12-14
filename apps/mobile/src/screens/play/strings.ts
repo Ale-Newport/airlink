@@ -276,6 +276,14 @@ export const playText = {
   },
 
   drawAndGuess: {
+    clock: (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    clockLabel: (seconds: number): string => (seconds === 1 ? '1 second left' : `${seconds} seconds left`),
+    timeUp: "Time's up",
+    itWas: (word: string): string => `It was “${word}”`,
+    youWon: 'You won',
+    theyWon: (name: string): string => `${name} won`,
+    shared: (names: string): string => `${names} share the win`,
+    tie: 'A tie',
     youDraw: (word: string): string => `Draw: ${word}`,
     theyDraw: (name: string): string => `${name} is drawing`,
     guessPlaceholder: 'Your guess…',
@@ -296,6 +304,13 @@ export const playText = {
   },
 
   battleship: {
+    youSank: 'You sank their whole fleet',
+    theySank: (name: string): string => (name ? `${name} sank your whole fleet` : 'Your whole fleet was sunk'),
+    youCheated: 'Your fleet did not match what this phone reported.',
+    bothCheated: 'Neither fleet matched what was reported.',
+    stalemate: 'No fleet was sunk.',
+    theirFleet: 'Where their ships were',
+    oneShipLeft: '1 ship left',
     placeTitle: 'Place your fleet',
     placeBody: 'Pick a ship, tap the sea to move it, and turn it with Rotate.',
     rotate: 'Rotate',
@@ -317,7 +332,7 @@ export const playText = {
     lostFleetTitle: 'This fleet is gone',
     lostFleetBody:
       'Your ships were only ever on this phone, and they are no longer here - so this game cannot go on. Start a new one.',
-    fleetLeft: (n: number): string => `${n} ships left`,
+    fleetLeft: (n: number): string => (n === 1 ? '1 ship left' : `${n} ships left`),
     fireAt: (cell: string): string => `Fire at ${cell}`,
   },
 
@@ -387,6 +402,13 @@ export const playText = {
   },
 
   wordChain: {
+    /** "I'm stuck", armed: the second tap is the one that concedes. */
+    passConfirm: 'Give up?',
+    passConfirmNote: 'Tap again to give up - your friend wins.',
+    /** Above the letter when the last word ended on a letter nothing starts with. */
+    skipped: (dead: string): string => `Nothing starts with ${dead} - next word starts with`,
+    skippedSpoken: (dead: string, letter: string): string =>
+      `Nothing starts with ${dead}, so the next word must start with ${letter}`,
     /** Sits above the enormous letter. The letter itself carries the weight. */
     startsWith: 'Next word starts with',
     startsWithSpoken: (letter: string): string => `The next word must start with ${letter}`,
@@ -517,6 +539,9 @@ export const playText = {
     tapsFor: (name: string, n: number): string => `${name} ${n}`,
   },
   slidingPuzzle: {
+    outOfMoves: 'Out of moves',
+    waiting: (name: string): string =>
+      name ? `You are out of moves. ${name} can still finish.` : 'You are out of moves. Your friend can still finish.',
     /** Under a name in the player bar. Fewer is better, so it is never a score. */
     moves: (n: number): string => (n === 1 ? '1 move' : `${n} moves`),
     solved: 'Solved',
@@ -541,6 +566,8 @@ export const playText = {
     tapHint: 'Tap a tile next to the gap to slide it.',
   },
   codeBreaker: {
+    /** Stands in for an opponent's pegs in a spoken row while they are hidden. */
+    hiddenPegs: 'pegs hidden until the end',
     /**
      * The six colours, named by letter.
      *

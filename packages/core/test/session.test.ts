@@ -124,6 +124,31 @@ async function connectPair(
   };
 }
 
+/**
+ * Make a link take its sends the way a native one does: one at a time, in
+ * order, each resolving only once the radio has taken it.
+ */
+function paceSends(link: Link, clock: VirtualClock, msPerDatagram: number): { maxOutstanding: number } {
+  const stats = { maxOutstanding: 0 };
+  const send = link.send.bind(link);
+  let outstanding = 0;
+  let queue: Promise<void> = Promise.resolve();
+  (link as { send: Link['send'] }).send = (bytes, mode) => {
+    outstanding++;
+    stats.maxOutstanding = Math.max(stats.maxOutstanding, outstanding);
+    const taken = queue.then(async () => {
+      await new Promise<void>((resolve) => clock.setTimeout(resolve, msPerDatagram));
+      await send(bytes, mode);
+    });
+    queue = taken.then(
+      () => undefined,
+      () => undefined,
+    );
+    return taken.finally(() => outstanding--);
+  };
+  return stats;
+}
+
 function collect(session: PeerSession): IncomingMessage[] {
   const out: IncomingMessage[] = [];
   session.events.on('message', (m) => out.push(m));
@@ -519,6 +544,34 @@ describe('ReliableChannel in isolation', () => {
     expect(sent.length).toBe(before);
   });
 
+  it("starts a packet's timer when it leaves, not while it waits behind others", async () => {
+    const clock = new VirtualClock();
+    let resends = 0;
+    let release: () => void = () => undefined;
+    const onWire = new Promise<void>((resolve) => (release = resolve));
+    const channel = new ReliableChannel(clock, {
+      transmit: (_record, isRetransmit) => {
+        if (isRetransmit) resends++;
+        return onWire;
+      },
+      onAcknowledged: () => undefined,
+      onDeliveryFailed: () => undefined,
+    });
+    channel.send(1, new Uint8Array(100));
+
+    // Queued below for far longer than any retransmission timeout: resending
+    // now would only put a second copy in the same queue.
+    await clock.advanceAsync(5_000);
+    expect(resends).toBe(0);
+    expect(channel.retransmissions).toBe(0);
+
+    // Out, and never acknowledged: from here it is resent exactly as before.
+    release();
+    await clock.advanceAsync(5_000);
+    expect(resends).toBeGreaterThan(0);
+    expect(channel.retransmissions).toBe(resends);
+  });
+
   it('gives up after the retry limit and reports the failure', () => {
     const clock = new VirtualClock();
     const failed: number[] = [];
@@ -616,6 +669,44 @@ describe('bulk transfer under real conditions', () => {
     expect(failures).toEqual([]);
     expect(chunks).toHaveLength(50);
     expect(chunks.every((c) => c.raw.length === 4096)).toBe(true);
+  });
+
+  it('lets a chat message overtake file chunks already queued for the radio', async () => {
+    const ctx = await connectPair({ preTrusted: true, conditions: BLE_LIKE_CONDITIONS });
+    paceSends(ctx.linkA, ctx.clock, 5);
+    const order: number[] = [];
+    ctx.sessionB.events.on('message', (m) => order.push(m.type));
+
+    // About a second and a half of Bluetooth, queued before the chat message.
+    for (let i = 0; i < 12; i++) {
+      ctx.sessionA.sendReliableRaw(MessageType.FILE_CHUNK, new Uint8Array(4096).fill(i), { bulk: true });
+    }
+    await ctx.clock.advanceAsync(20);
+    ctx.sessionA.sendReliable(MessageType.MESSAGE, { t: 'are you there?' });
+    await ctx.clock.advanceAsync(30_000);
+
+    expect(order.filter((t) => t === MessageType.FILE_CHUNK)).toHaveLength(12);
+    // At most the frame already on the air goes first.
+    expect(order.indexOf(MessageType.MESSAGE)).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps a bounded number of fragments in the radio queue, in order', async () => {
+    const ctx = await connectPair({ preTrusted: true, conditions: BLE_LIKE_CONDITIONS });
+    const pacing = paceSends(ctx.linkA, ctx.clock, 5);
+    const got = collect(ctx.sessionB);
+
+    // Ninety-odd fragments at a 180-byte MTU.
+    const payload = new Uint8Array(16 * 1024).map((_, i) => i & 0xff);
+    ctx.sessionA.sendReliableRaw(MessageType.FILE_CHUNK, payload, { bulk: true });
+    await ctx.clock.advanceAsync(30_000);
+
+    const chunks = got.filter((m) => m.type === MessageType.FILE_CHUNK);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]?.raw).toEqual(payload);
+    // More than one at a time, so the radio never waits on a bridge round trip;
+    // never the whole frame, so a large one cannot overflow a native queue.
+    expect(pacing.maxOutstanding).toBeGreaterThan(1);
+    expect(pacing.maxOutstanding).toBeLessThanOrEqual(16);
   });
 
   it('does not let a bulk acknowledgement confirm a reliable message', async () => {

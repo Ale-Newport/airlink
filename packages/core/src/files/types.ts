@@ -252,6 +252,8 @@ export interface TransferSession {
   readonly isHighBandwidth: boolean;
   /** Null while the session is reconnecting. */
   readonly currentLink: { readonly maxDatagramSize: number } | null;
+  /** Packets the BULK channel has had to resend. See `TransferWire.retransmissions`. */
+  readonly bulkRetransmissions?: number;
   sendReliable(messageType: number, value: CborValue, options?: { bulk?: boolean }): number;
   sendReliableRaw(messageType: number, payload: Uint8Array, options?: { bulk?: boolean }): number;
   readonly events: {

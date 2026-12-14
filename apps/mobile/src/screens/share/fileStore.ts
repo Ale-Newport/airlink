@@ -26,6 +26,12 @@ import { fromBase64, isValidTransferId, newSortableId, systemRandom, toBase64, t
  *     the parts are concatenated once the file is complete and verified. The
  *     part directory doubles as the on-disk record of what has arrived, so a
  *     half-received file survives the app being killed.
+ *
+ * Every one of those calls is a trip across the bridge, which costs
+ * milliseconds whatever it carries, so the receiver is built around making
+ * fewer of them: verification reads each part once, and the bytes it reads are
+ * assembled into the finished file as a side effect, so finishing a file is a
+ * move rather than one append per part.
  */
 
 const fs = ReactNativeBlobUtil.fs;
@@ -233,10 +239,39 @@ interface Part {
   readonly length: number;
 }
 
+/**
+ * Read-back bytes held before they are appended to the assembly file. One
+ * append per this much keeps a 120 MB video to a few hundred calls without
+ * holding more than this in the heap.
+ */
+const ASSEMBLY_FLUSH_BYTES = 256 * 1024;
+
+/** The assembly file's name inside the part directory; not a number, so never a part. */
+const ASSEMBLY_NAME = 'assembly';
+
 export class IncomingPartStore implements FileStore {
   private readonly parts = new Map<number, Part>();
   private cachedOffset = -1;
   private cached: Uint8Array | null = null;
+
+  /*
+   * The finished file, built from the verification pass.
+   *
+   * Verification reads every byte back in order, from offset zero, and those
+   * are exactly the bytes the protocol then checks against the offered hash -
+   * so they are appended to one file as they are read, and `finalize` moves it
+   * into place. The alternative was an append per part afterwards, which for a
+   * file that arrived in quarter-kilobyte pieces was more than a thousand calls
+   * between "verified" and a voice note that plays.
+   *
+   * `assembled` counts the bytes taken so far, or is -1 once the reads stopped
+   * being one in-order pass - a gap, a repeat, or a write in between - after
+   * which `finalize` concatenates the parts instead.
+   */
+  private assembled = -1;
+  private assemblyPending: Uint8Array[] = [];
+  private assemblyPendingBytes = 0;
+  private assemblyWrites: Promise<void> = Promise.resolve();
 
   private constructor(
     private readonly dir: string,
@@ -261,6 +296,10 @@ export class IncomingPartStore implements FileStore {
     const store = new IncomingPartStore(dir, transferId, fileBytes);
     await store.hydrate();
     return store;
+  }
+
+  private get assemblyPath(): string {
+    return `${this.dir}/${ASSEMBLY_NAME}`;
   }
 
   private async hydrate(): Promise<void> {
@@ -288,6 +327,14 @@ export class IncomingPartStore implements FileStore {
     if (offset < 0 || offset + bytes.length > this.fileBytes) {
       throw new Error('file store: write past the end of the file');
     }
+    // Whatever was assembled may not be what is on disk any more.
+    this.assembled = -1;
+    // A shorter run re-sent at the same offset - after a link change shrank the
+    // runs - would otherwise replace the longer part already there and take the
+    // rest of its bytes with it. Those bytes are already on disk: same offset,
+    // same digest-checked content.
+    const existing = this.parts.get(offset);
+    if (existing && existing.length >= bytes.length) return;
     await fs.writeFile(`${this.dir}/${offset}`, toBase64(bytes), 'base64');
     this.parts.set(offset, { offset, length: bytes.length });
     if (this.cachedOffset === offset) {
@@ -318,10 +365,61 @@ export class IncomingPartStore implements FileStore {
       out.set(data.subarray(from, from + take), written);
       written += take;
     }
+    this.assemble(offset, out);
     return out;
   }
 
+  /** Take a read-back range into the assembly, if it continues it. */
+  private assemble(offset: number, bytes: Uint8Array): void {
+    if (offset === 0) {
+      // A pass starting again - the first one, or a retry - starts the file again.
+      this.assembled = 0;
+      this.assemblyPending = [];
+      this.assemblyPendingBytes = 0;
+      const path = this.assemblyPath;
+      this.queueAssemblyWrite(async () => {
+        if (await fs.exists(path)) await fs.unlink(path);
+        await fs.createFile(path, '', 'base64');
+      });
+    }
+    if (this.assembled < 0 || offset !== this.assembled) {
+      this.assembled = -1;
+      return;
+    }
+    this.assembled += bytes.length;
+    this.assemblyPending.push(bytes);
+    this.assemblyPendingBytes += bytes.length;
+    if (this.assemblyPendingBytes >= ASSEMBLY_FLUSH_BYTES) this.flushAssembly();
+  }
+
+  private flushAssembly(): void {
+    if (this.assemblyPendingBytes === 0) return;
+    const block = new Uint8Array(this.assemblyPendingBytes);
+    let at = 0;
+    for (const piece of this.assemblyPending) {
+      block.set(piece, at);
+      at += piece.length;
+    }
+    this.assemblyPending = [];
+    this.assemblyPendingBytes = 0;
+    const path = this.assemblyPath;
+    this.queueAssemblyWrite(() => fs.appendFile(path, toBase64(block), 'base64').then(() => undefined));
+  }
+
+  /** In order, off the verification path; a failure only costs the shortcut. */
+  private queueAssemblyWrite(task: () => Promise<void>): void {
+    this.assemblyWrites = this.assemblyWrites.then(task).catch(() => {
+      this.assembled = -1;
+    });
+  }
+
   private partContaining(offset: number): Part | null {
+    // Verification reads in order, so the answer is nearly always the part
+    // that starts exactly here or the one just read.
+    const exact = this.parts.get(offset);
+    if (exact && exact.length > 0) return exact;
+    const cached = this.cachedOffset >= 0 ? this.parts.get(this.cachedOffset) : undefined;
+    if (cached && offset >= cached.offset && offset < cached.offset + cached.length) return cached;
     for (const part of this.parts.values()) {
       if (offset >= part.offset && offset < part.offset + part.length) return part;
     }
@@ -352,13 +450,15 @@ export class IncomingPartStore implements FileStore {
     const destination = `${dir}/${diskNameFor(filename)}`;
 
     if (await fs.exists(destination)) await fs.unlink(destination);
-    await fs.createFile(destination, '', 'base64');
 
-    const ordered = [...this.parts.values()].sort((a, b) => a.offset - b.offset);
-    for (const part of ordered) {
-      // 'uri' appends another file's bytes directly, which keeps a 120 MB video
-      // out of the JavaScript heap entirely.
-      await fs.appendFile(destination, `${this.dir}/${part.offset}`, 'uri');
+    // The verified bytes, already in one file - see `assembled`.
+    if (this.assembled === this.fileBytes && this.fileBytes > 0) this.flushAssembly();
+    await this.assemblyWrites;
+    if (this.assembled === this.fileBytes && this.fileBytes > 0) {
+      await fs.mv(this.assemblyPath, destination);
+    } else {
+      await fs.createFile(destination, '', 'base64');
+      await this.concatenateParts(destination);
     }
 
     this.cached = null;
@@ -368,11 +468,45 @@ export class IncomingPartStore implements FileStore {
     return destination;
   }
 
+  /**
+   * Append the parts to `destination` in offset order.
+   *
+   * Parts can overlap: a run re-sent after a link change may start below one
+   * that had already landed, and both are kept. Their shared bytes are the same
+   * bytes - each part passed its digest - so whatever a part repeats is skipped
+   * rather than appended twice, which would make the file longer than the one
+   * that was verified. A gap means a part is missing and is refused outright.
+   */
+  private async concatenateParts(destination: string): Promise<void> {
+    const ordered = [...this.parts.values()].sort((a, b) => a.offset - b.offset);
+    let end = 0;
+    for (const part of ordered) {
+      const partEnd = part.offset + part.length;
+      if (partEnd <= end) continue;
+      if (part.offset > end) throw new Error(`file store: nothing written at ${end}`);
+      if (part.offset === end) {
+        // 'uri' appends another file's bytes directly, which keeps a 120 MB
+        // video out of the JavaScript heap entirely.
+        await fs.appendFile(destination, `${this.dir}/${part.offset}`, 'uri');
+      } else {
+        const data = await this.readPart(part);
+        await fs.appendFile(destination, toBase64(data.subarray(end - part.offset)), 'base64');
+      }
+      end = partEnd;
+    }
+    if (end !== this.fileBytes) throw new Error(`file store: ${end} of ${this.fileBytes} bytes written`);
+  }
+
   /** Give up on a half-received file and reclaim its space. */
   async discard(): Promise<void> {
     this.cached = null;
     this.cachedOffset = -1;
     this.parts.clear();
+    // An assembly write still queued would put the directory back.
+    this.assembled = -1;
+    this.assemblyPending = [];
+    this.assemblyPendingBytes = 0;
+    await this.assemblyWrites;
     await fs.unlink(this.dir).catch(() => undefined);
   }
 }

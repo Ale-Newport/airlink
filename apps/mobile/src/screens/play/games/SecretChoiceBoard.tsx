@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { strings } from '@airlink/config';
@@ -101,6 +101,8 @@ const PROMPT_COMPACT_H = 40;
  */
 const FOOTER_FULL_H = 126;
 const FOOTER_COMPACT_H = 86;
+/** FaceOff: a 48pt avatar over one footnote line and the gap between. */
+const AVATAR_ROW = 48 + 4 + 18;
 /** The markers under an opened option: one caption line and the gap above it. */
 const MARKER_H = 20;
 /** An option stops growing here: past it the two boxes read as two posters. */
@@ -112,6 +114,14 @@ const MAX_OPTION_H = 132;
  * are the only thing here a finger has to hit.
  */
 const OPTION_COMFORT = 64;
+/** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
+const BOARD_TEXT_SCALE = 1.35;
+/**
+ * Past this text scale the verdict drops from title2 to headline. "You went
+ * different ways" at title2 and full scale is wider than a 375pt phone's
+ * column, and a one-line verdict cut off mid-word is worse than a smaller one.
+ */
+const VERDICT_SHRINK_AT = 1.15;
 
 export function SecretChoiceBoard({
   state,
@@ -126,6 +136,15 @@ export function SecretChoiceBoard({
 }: GameRendererProps<SecretChoiceState>): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
+  /*
+   * Every row below is measured from the type inside it, and the system text
+   * setting draws that type up to a third larger. The rows used to be measured
+   * at 1x only, so on a large-text phone the prompt's second line, the verdict
+   * and the Next button were all cut off by the boxes meant to hold them. Each
+   * text-bearing height is therefore scaled by what the text will really be.
+   */
+  const textScale = Math.min(BOARD_TEXT_SCALE, Math.max(1, useWindowDimensions().fontScale));
+  const scaled = (points: number): number => Math.ceil(points * textScale);
   const { params } = useRoute<RouteProp<RootStackParams, 'GameRoom'>>();
   const bank = SECRET_CHOICE_BANKS[params.gameId] ?? null;
 
@@ -206,16 +225,16 @@ export function SecretChoiceBoard({
   /** What the fixed rows cost in one of the two arrangements. */
   const rowsFor = (tight: boolean): number => {
     const rowGap = tight ? theme.spacing.sm : theme.spacing.md;
-    const chrome = tight ? 0 : BAR_H + rowGap + MARKS_H + rowGap;
-    const prompt = promptText ? (tight ? PROMPT_COMPACT_H : PROMPT_FULL_H) + rowGap : 0;
-    return chrome + prompt + rowGap + (tight ? FOOTER_COMPACT_H : FOOTER_FULL_H);
+    const chrome = tight ? 0 : scaled(BAR_H) + rowGap + MARKS_H + rowGap;
+    const prompt = promptText ? scaled(tight ? PROMPT_COMPACT_H : PROMPT_FULL_H) + rowGap : 0;
+    return chrome + prompt + rowGap + scaled(tight ? FOOTER_COMPACT_H : FOOTER_FULL_H);
   };
   /** What one option would get in that arrangement, before it is clamped. */
   const optionRoom = (tight: boolean): number => (height - rowsFor(tight) - theme.spacing.sm) / 2;
 
   const compact = optionRoom(false) < OPTION_COMFORT;
   const gap = compact ? theme.spacing.sm : theme.spacing.md;
-  const footerH = compact ? FOOTER_COMPACT_H : FOOTER_FULL_H;
+  const footerH = scaled(compact ? FOOTER_COMPACT_H : FOOTER_FULL_H);
   // The touch target is the floor and the last thing to give: an option too
   // short to read is a nuisance, an option too short to hit is a bug.
   const optionH = Math.max(MIN_TARGET, Math.min(MAX_OPTION_H, optionRoom(compact)));
@@ -237,6 +256,8 @@ export function SecretChoiceBoard({
         local={local}
         nameFor={nameFor}
         column={column}
+        height={height}
+        textScale={textScale}
       />
     );
   }
@@ -262,16 +283,18 @@ export function SecretChoiceBoard({
    * eight points of air above an option's only line is eight points the line
    * itself needed.
    */
+  const markerH = open ? scaled(MARKER_H) : 0;
+  const title2Line = scaled(theme.typography.title2.lineHeight);
   const optionPad = Math.max(
     0,
-    Math.min(
-      compact ? theme.spacing.xs : theme.spacing.sm,
-      Math.floor((optionH - (open ? MARKER_H : 0) - theme.typography.title2.lineHeight) / 2),
-    ),
+    Math.min(compact ? theme.spacing.xs : theme.spacing.sm, Math.floor((optionH - markerH - title2Line) / 2)),
   );
-  const optionRoomForText = optionH - optionPad * 2 - (open ? MARKER_H : 0);
-  const optionType = optionRoomForText >= theme.typography.title2.lineHeight ? 'title2' : 'headline';
-  const optionLines = optionRoomForText >= theme.typography.title2.lineHeight * 2 ? 2 : 1;
+  const optionRoomForText = optionH - optionPad * 2 - markerH;
+  const optionType = optionRoomForText >= title2Line ? 'title2' : 'headline';
+  const optionLines =
+    optionRoomForText >= (optionType === 'title2' ? title2Line : scaled(theme.typography.headline.lineHeight)) * 2
+      ? 2
+      : 1;
 
   /** What a button says. In Most Likely To the two options are the two people. */
   const optionLabel = (index: number): string =>
@@ -322,7 +345,7 @@ export function SecretChoiceBoard({
       {promptText ? (
         <>
           <View
-            style={{ height: compact ? PROMPT_COMPACT_H : PROMPT_FULL_H, justifyContent: 'center' }}
+            style={{ height: scaled(compact ? PROMPT_COMPACT_H : PROMPT_FULL_H), justifyContent: 'center' }}
           >
             {/*
               Two lines in either arrangement - the compact one drops to smaller
@@ -423,7 +446,7 @@ export function SecretChoiceBoard({
           <Animated.View key={shown} entering={FadeIn.duration(theme.motion.standard)}>
             {/* One line, because the footer's height was measured as one. */}
             <Label
-              variant="title2"
+              variant={textScale > VERDICT_SHRINK_AT ? 'headline' : 'title2'}
               align="center"
               numberOfLines={1}
               tone={together ? 'accent' : 'primary'}
@@ -554,6 +577,8 @@ function Ending({
   local,
   nameFor,
   column,
+  height,
+  textScale,
 }: {
   agreed: number;
   marks: readonly (boolean | null)[];
@@ -561,21 +586,41 @@ function Ending({
   local: PlayerId;
   nameFor: (player: PlayerId) => string;
   column: number;
+  height: number;
+  textScale: number;
 }): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
 
+  /*
+   * The ending arrives at the exact moment the room's result card takes half
+   * the scene, so on a small phone this panel gets the short box, not the tall
+   * one. The two faces are the first thing to go - the result card below names
+   * them both - and then the tally drops a size, so the line that IS the
+   * ending is never the one pushed out of the box.
+   */
+  const faces = AVATAR_ROW * textScale + theme.spacing.lg;
+  const body =
+    MARKS_H +
+    theme.spacing.lg +
+    (theme.typography.title.lineHeight * 2 + theme.spacing.xs + theme.typography.footnote.lineHeight * 2) * textScale;
+  const withFaces = height >= faces + body;
+  const tallyType = height >= body ? 'title' : 'title2';
+
   return (
     <View style={{ width: column, alignSelf: 'center' }}>
-      <FaceOff players={players} local={local} nameFor={nameFor} />
-
-      <View style={{ height: theme.spacing.lg }} />
+      {withFaces ? (
+        <>
+          <FaceOff players={players} local={local} nameFor={nameFor} />
+          <View style={{ height: theme.spacing.lg }} />
+        </>
+      ) : null}
 
       <RoundMarks marks={marks} agreed={agreed} played={PROMPTS_PER_GAME} ink={ink} height={MARKS_H} />
 
       <View style={{ height: theme.spacing.lg }} />
 
-      <Label variant="title" align="center">
+      <Label variant={tallyType} align="center">
         {playText.secretChoice.tally(agreed, PROMPTS_PER_GAME)}
       </Label>
       <Label variant="footnote" tone="secondary" align="center" style={{ marginTop: theme.spacing.xs }}>

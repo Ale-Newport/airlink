@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { haptic, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
+import { BoardSurface, fitGrid, Hint, inkFor, MIN_TARGET, PlayerBar, useBoardCap, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import { CONNECT_FOUR_COLS, CONNECT_FOUR_ROWS, landingRow, type ConnectFourState } from '../gameTypes.js';
@@ -23,10 +23,15 @@ import { CONNECT_FOUR_COLS, CONNECT_FOUR_ROWS, landingRow, type ConnectFourState
 const MAX_BOARD = 360;
 
 /**
- * Height the player bar, the gap under it and the hint take, which a tablet
- * board leaves free when it grows (see `useBoardCap`).
+ * Height the player bar, the gap under it and the hint take, which the board
+ * is fitted inside and a tablet board leaves free when it grows (see
+ * `useBoardCap`). Measured off the parts at the largest text the room allows,
+ * plus some air - see TicTacToeBoard, whose chrome is the same three lines.
  */
-const BOARD_CHROME = 150;
+const BOARD_CHROME = 110;
+
+/** Every slot: a board with this many discs is a draw if nobody has won. */
+const CONNECT_FOUR_CELLS = CONNECT_FOUR_COLS * CONNECT_FOUR_ROWS;
 
 export function ConnectFourBoard({
   state,
@@ -36,6 +41,7 @@ export function ConnectFourBoard({
   nameFor,
   turn,
   live,
+  disabledReason,
   width,
   height,
 }: GameRendererProps<ConnectFourState>): React.JSX.Element {
@@ -43,16 +49,36 @@ export function ConnectFourBoard({
   const ink = useInk();
 
   const cap = useBoardCap(MAX_BOARD, height, BOARD_CHROME);
-  const board = Math.min(width, cap);
   const gap = theme.spacing.xs;
-  // Floored for the reason given in TicTacToeBoard: an exact fit is not a fit.
-  const cell = Math.floor(
-    (board - theme.spacing.sm * 2 - gap * (CONNECT_FOUR_COLS - 1)) / CONNECT_FOUR_COLS,
-  );
+  // Floored for the reason given in `fitGrid`, and fitted to six rows of
+  // height as well as seven columns of width: the board is shorter than it is
+  // wide, so the height only binds on a short box - the one a small phone has
+  // left once the result card is up.
+  const { cell, width: board } = fitGrid({
+    width: Math.min(width, cap),
+    height: height - BOARD_CHROME,
+    columns: CONNECT_FOUR_COLS,
+    rows: CONNECT_FOUR_ROWS,
+    gap,
+    padding: theme.spacing.sm,
+  });
 
   const winning = useMemo(() => new Set(state.winningLine ?? []), [state.winningLine]);
   const myTurn = turn === local;
-  const finished = state.winner !== null || winning.size > 0;
+  // A full board is as finished as a won one. Checking only for a winner left
+  // a drawn game playable-looking and captioned "Not your turn" - to both
+  // players, since nobody is to move.
+  const finished = state.winner !== null || winning.size > 0 || state.moveCount >= CONNECT_FOUR_CELLS;
+
+  // `disabledReason` first: it is the only thing that knows a dropped link from
+  // a finished game. Nothing at all was said for either before.
+  const hint = !live
+    ? disabledReason
+    : finished
+    ? null
+    : myTurn
+    ? playText.connectFour.tapColumn
+    : playText.room.notYourTurn;
 
   return (
     <View>
@@ -119,9 +145,7 @@ export function ConnectFourBoard({
         </View>
       </BoardSurface>
 
-      {finished ? null : (
-        <Hint text={myTurn ? playText.connectFour.tapColumn : playText.room.notYourTurn} />
-      )}
+      {hint === null ? null : <Hint text={hint} />}
     </View>
   );
 }

@@ -337,6 +337,11 @@ export const tapRace: GameDefinition<TapRaceState, TapRaceAction> = {
     };
   },
 
+  /** Every player owes an action at once until the match is decided. */
+  concurrent(state): boolean {
+    return !isMatchOver(state);
+  },
+
   /**
    * Advisory only - a prompt for the UI and a deterministic ordering for the
    * headless drivers. It names the player still owing a report, breaking a

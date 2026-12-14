@@ -148,7 +148,7 @@ Pong, Air Hockey, 8-Ball. `tickRate` 60.
 
 The host runs the authoritative simulation at a fixed timestep and ships
 periodic **snapshots**. Guests send only their **input** and render an
-interpolated view of the last two snapshots, so a late packet shows as smooth
+interpolated view of the last few snapshots (timed by the host's clock, with a brief extrapolation when one is late; the guest's own paddle or mallet is drawn from its own input), so a late packet shows as smooth
 motion rather than a jump.
 
 Nothing graphical is ever transmitted. Each device draws its own frames.
@@ -215,8 +215,11 @@ one byte of it crosses the link. A word found by **both** players scores for
 other one missed — and makes the shared-reducer model a virtue rather than a
 constraint, since both devices must hold every submission anyway.
 
-The dictionary — about four thousand words — ships inside the app. Nothing is
-ever fetched.
+The dictionary — about four thousand base words — ships inside the app.
+Nothing is ever fetched. Regular plurals, past tenses and -ing forms of a listed
+word are accepted too ("cats", "walked", "baking"), as are about 130 common
+irregular forms ("ran", "mice"); the list has no grammar, so a noun's verb forms
+pass as well. Both phones apply the same pure rules, so they always agree.
 
 ---
 

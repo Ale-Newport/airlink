@@ -67,6 +67,7 @@ import {
   type PlayerId,
   type ValidationResult,
 } from '../engine.js';
+import { packInts, unpackInts, type PackedField } from './packed.js';
 
 // ---------------------------------------------------------------------------
 // Table geometry and physics constants (units are table units, time is ticks)
@@ -198,6 +199,16 @@ function malletBounds(index: number): { minX: number; maxX: number; minY: number
   };
 }
 
+/**
+ * Where an aim at (x, y) sends mallet `index`: clamped to that player's half,
+ * as the reducer stores it. Exported so a screen can tell whether the host's
+ * board already holds the aim its finger is giving.
+ */
+export function aimTarget(index: 0 | 1, x: number, y: number): { x: number; y: number } {
+  const b = malletBounds(index);
+  return { x: r3(clamp(x, b.minX, b.maxX)), y: r3(clamp(y, b.minY, b.maxY)) };
+}
+
 function homeMallet(index: number): MalletState {
   const y = index === 0 ? 850 : 150;
   return { x: W / 2, y, tx: W / 2, ty: y };
@@ -297,6 +308,37 @@ function unq(v: number): number {
   return v / 1000 + 0;
 }
 
+/** Scores run 0..WIN_SCORE, so this many values each. */
+const SCORE_BASE = AIR_HOCKEY.WIN_SCORE + 1;
+
+/** Anywhere a centre could legally be, with room to spare: milli-units. */
+const COORD = { min: -200_000, max: 1_200_000 } as const;
+
+/**
+ * The snapshot's numbers, in order, with the range each may take. A velocity
+ * beyond the cap could only come from a peer that is lying. See packed.ts.
+ */
+const AIR_HOCKEY_WIRE: readonly PackedField[] = [
+  { name: 'mallets[0].x', ...COORD },
+  { name: 'mallets[0].y', ...COORD },
+  { name: 'mallets[0].tx', ...COORD },
+  { name: 'mallets[0].ty', ...COORD },
+  { name: 'mallets[1].x', ...COORD },
+  { name: 'mallets[1].y', ...COORD },
+  { name: 'mallets[1].tx', ...COORD },
+  { name: 'mallets[1].ty', ...COORD },
+  { name: 'puck.x', ...COORD },
+  { name: 'puck.y', ...COORD },
+  { name: 'puck.vx', min: -60_000, max: 60_000 },
+  { name: 'puck.vy', min: -60_000, max: 60_000 },
+  // Both scores and the winner (-1, 0 or 1), as one number: base 8, 8 and 3.
+  { name: 'result', min: 0, max: (AIR_HOCKEY.WIN_SCORE + 1) * (AIR_HOCKEY.WIN_SCORE + 1) * 3 - 1 },
+  // In thousandths of a millisecond of simulated time. 2^40 is twelve days of
+  // play; 1e9 was under seventeen minutes, after which the host could not encode
+  // the next goal's serve time at all.
+  { name: 'serveAt', min: 0, max: 2 ** 40 - 1 },
+];
+
 // ---------------------------------------------------------------------------
 // The definition
 // ---------------------------------------------------------------------------
@@ -304,7 +346,8 @@ function unq(v: number): number {
 export const airHockey: GameDefinition<AirHockeyState, AirHockeyAction> = {
   id: 'air-hockey',
   name: 'Air Hockey',
-  protocolVersion: 1,
+  // 2: the snapshot's numbers travel packed (packed.ts), not as CBOR arrays.
+  protocolVersion: 2,
   mode: GameMode.REALTIME,
   minPlayers: 2,
   maxPlayers: 2,
@@ -342,15 +385,15 @@ export const airHockey: GameDefinition<AirHockeyState, AirHockeyAction> = {
   applyAction(state, action): AirHockeyState {
     // validateAction has already established that this player owns a mallet.
     const index: 0 | 1 = malletIndexOf(state, action.player) === 1 ? 1 : 0;
-    const b = malletBounds(index);
     const current = state.mallets[index];
+    const aimed = aimTarget(index, action.payload.x, action.payload.y);
     const target: MalletState = {
       // The mallet does not move here: only the target it walks toward changes,
       // which is what stops an aim flood from teleporting a mallet.
       x: current.x,
       y: current.y,
-      tx: r3(clamp(action.payload.x, b.minX, b.maxX)),
-      ty: r3(clamp(action.payload.y, b.minY, b.maxY)),
+      tx: aimed.x,
+      ty: aimed.y,
     };
     const mallets: [MalletState, MalletState] =
       index === 0 ? [target, state.mallets[1]] : [state.mallets[0], target];
@@ -463,13 +506,24 @@ export const airHockey: GameDefinition<AirHockeyState, AirHockeyAction> = {
     const [m0, m1] = state.mallets;
     return {
       n: [state.players[0], state.players[1]],
-      // Flat integer milli-units: eight numbers for the mallets, four for the
-      // puck. A whole snapshot is about 80 bytes, well inside one packet.
-      m: [q(m0.x), q(m0.y), q(m0.tx), q(m0.ty), q(m1.x), q(m1.y), q(m1.tx), q(m1.ty)],
-      k: [q(state.puck.x), q(state.puck.y), q(state.puck.vx), q(state.puck.vy)],
-      s: [state.scores[0], state.scores[1]],
-      w: state.winnerIndex,
-      v: q(state.serveAt),
+      // Integer milli-units, packed to the width each one's range needs: the
+      // numbers of a whole table are 41 bytes. See packed.ts.
+      k: packInts(AIR_HOCKEY_WIRE, [
+        q(m0.x),
+        q(m0.y),
+        q(m0.tx),
+        q(m0.ty),
+        q(m1.x),
+        q(m1.y),
+        q(m1.tx),
+        q(m1.ty),
+        q(state.puck.x),
+        q(state.puck.y),
+        q(state.puck.vx),
+        q(state.puck.vy),
+        (state.scores[0] * SCORE_BASE + state.scores[1]) * 3 + state.winnerIndex + 1,
+        q(state.serveAt),
+      ]),
     };
   },
 
@@ -481,24 +535,12 @@ export const airHockey: GameDefinition<AirHockeyState, AirHockeyAction> = {
     const p0 = asString(names[0], 'airHockey.players[0]', 64);
     const p1 = asString(names[1], 'airHockey.players[1]', 64);
 
-    const rawM = asArray(m.m, 'airHockey.mallets', 8);
-    if (rawM.length !== 8) throw new GameDecodeError('airHockey.mallets: expected eight numbers');
-    const pos = rawM.map((n, i) => unq(asInt(n, `airHockey.mallets[${i}]`, -200_000, 1_200_000)));
-
-    const rawK = asArray(m.k, 'airHockey.puck', 4);
-    if (rawK.length !== 4) throw new GameDecodeError('airHockey.puck: expected four numbers');
-    const px = unq(asInt(rawK[0], 'airHockey.puck.x', -200_000, 1_200_000));
-    const py = unq(asInt(rawK[1], 'airHockey.puck.y', -200_000, 1_200_000));
-    // A velocity beyond the cap could only come from a peer that is lying.
-    const pvx = unq(asInt(rawK[2], 'airHockey.puck.vx', -60_000, 60_000));
-    const pvy = unq(asInt(rawK[3], 'airHockey.puck.vy', -60_000, 60_000));
-
-    const rawS = asArray(m.s, 'airHockey.scores', 2);
-    if (rawS.length !== 2) throw new GameDecodeError('airHockey.scores: expected two scores');
-    const s0 = asInt(rawS[0], 'airHockey.scores[0]', 0, AIR_HOCKEY.WIN_SCORE);
-    const s1 = asInt(rawS[1], 'airHockey.scores[1]', 0, AIR_HOCKEY.WIN_SCORE);
-
-    const winnerIndex = asInt(m.w, 'airHockey.winner', -1, 1);
+    const n = unpackInts(AIR_HOCKEY_WIRE, m.k, 'airHockey.state').map((v, i) => (i === 12 ? v : unq(v)));
+    const at = (i: number): number => n[i] as number;
+    const result = at(12);
+    const winnerIndex = (result % 3) - 1;
+    const s0 = Math.floor(result / 3 / SCORE_BASE);
+    const s1 = Math.floor(result / 3) % SCORE_BASE;
     if (winnerIndex >= 0 && (winnerIndex === 0 ? s0 : s1) < AIR_HOCKEY.WIN_SCORE) {
       throw new GameDecodeError('airHockey.winner: claimed a win without the score to match');
     }
@@ -506,13 +548,13 @@ export const airHockey: GameDefinition<AirHockeyState, AirHockeyAction> = {
     return {
       players: [p0, p1],
       mallets: [
-        { x: pos[0] as number, y: pos[1] as number, tx: pos[2] as number, ty: pos[3] as number },
-        { x: pos[4] as number, y: pos[5] as number, tx: pos[6] as number, ty: pos[7] as number },
+        { x: at(0), y: at(1), tx: at(2), ty: at(3) },
+        { x: at(4), y: at(5), tx: at(6), ty: at(7) },
       ],
-      puck: { x: px, y: py, vx: pvx, vy: pvy },
+      puck: { x: at(8), y: at(9), vx: at(10), vy: at(11) },
       scores: [s0, s1],
       winnerIndex,
-      serveAt: unq(asInt(m.v, 'airHockey.serveAt', 0, 1_000_000_000)),
+      serveAt: at(13),
     };
   },
 
@@ -602,28 +644,99 @@ export function airHockeyView(state: AirHockeyState, elapsedMs: number): AirHock
  * anything. A goal between the two snapshots snaps rather than interpolating,
  * because sliding the puck back from the goal mouth to the centre spot would
  * look like a bug.
+ *
+ * `t` above 1 carries the motion on past `to` - the interpolator does that,
+ * briefly, when the next snapshot is late - and keeps it on the table: the puck
+ * inside the rails, each mallet inside its own half.
  */
 export function lerpAirHockey(from: AirHockeyState, to: AirHockeyState, t: number): AirHockeyState {
-  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const k = t > 0 ? t : 0;
   if (from.scores[0] !== to.scores[0] || from.scores[1] !== to.scores[1]) return to;
   const mix = (a: number, b: number): number => a + (b - a) * k;
-  const mallet = (index: 0 | 1): MalletState => ({
-    x: mix(from.mallets[index].x, to.mallets[index].x),
-    y: mix(from.mallets[index].y, to.mallets[index].y),
-    tx: to.mallets[index].tx,
-    ty: to.mallets[index].ty,
-  });
+  const mallet = (index: 0 | 1): MalletState => {
+    const b = malletBounds(index);
+    return {
+      x: clamp(mix(from.mallets[index].x, to.mallets[index].x), b.minX, b.maxX),
+      y: clamp(mix(from.mallets[index].y, to.mallets[index].y), b.minY, b.maxY),
+      tx: to.mallets[index].tx,
+      ty: to.mallets[index].ty,
+    };
+  };
   return {
     players: to.players,
     mallets: [mallet(0), mallet(1)],
     puck: {
-      x: mix(from.puck.x, to.puck.x),
-      y: mix(from.puck.y, to.puck.y),
-      vx: mix(from.puck.vx, to.puck.vx),
-      vy: mix(from.puck.vy, to.puck.vy),
+      x: clamp(mix(from.puck.x, to.puck.x), PR, W - PR),
+      // Not clamped to the short walls: a puck going in has to be drawn going in.
+      y: clamp(mix(from.puck.y, to.puck.y), -PR, H + PR),
+      vx: to.puck.vx,
+      vy: to.puck.vy,
     },
     scores: to.scores,
     winnerIndex: to.winnerIndex,
     serveAt: to.serveAt,
   };
+}
+
+/** A gap under this between the drawn and the host's mallet is just latency. */
+const PREDICTION_SLACK = 140;
+/** A gap over this is not latency at all - a goal reset, a resync: jump. */
+const PREDICTION_SNAP = 300;
+/** How quickly the drawn mallet is eased onto the host's, in ms (time constant). */
+const PREDICTION_EASE_MS = 120;
+/** One simulation step, the unit MALLET_STEP is measured in. */
+const STEP_MS = 1000 / 60;
+
+/**
+ * Where a guest draws its OWN mallet this frame.
+ *
+ * The host's mallet reaches a guest a round trip and an interpolation delay
+ * late, so drawn from snapshots the mallet trailed the finger by a fifth of a
+ * second. Instead it walks toward the finger here, locally, exactly as `tick`
+ * walks it - toward the target clamped to the player's own half, at most
+ * MALLET_STEP per step - and is compared with the host's (interpolated) mallet:
+ * within PREDICTION_SLACK the difference is the link's lag and is ignored, as
+ * the mallet heads for the same point on both boards (the walk is the same, so
+ * it ends in the same place); with no aim to head for, or a gap more than lag,
+ * the drawn mallet is eased onto the host's; past PREDICTION_SNAP it is the
+ * host's.
+ *
+ * `target` is the last point aimed at - the mallet keeps walking to it after
+ * the finger lifts, as it does in `tick` - and null before the first aim or
+ * since a goal sent both mallets home; `frozen` is true through a face-off,
+ * when no mallet moves.
+ *
+ * A RENDERING helper: nothing it returns is ever sent or fed back into tick().
+ */
+export function predictMallet(
+  drawn: { readonly x: number; readonly y: number } | null,
+  host: { readonly x: number; readonly y: number },
+  target: { readonly x: number; readonly y: number } | null,
+  index: 0 | 1,
+  dtMs: number,
+  frozen: boolean,
+): { x: number; y: number } {
+  let x = drawn?.x ?? host.x;
+  let y = drawn?.y ?? host.y;
+  const dt = dtMs > 0 ? Math.min(dtMs, 100) : 0;
+  if (target && !frozen) {
+    const b = malletBounds(index);
+    const dx = clamp(target.x, b.minX, b.maxX) - x;
+    const dy = clamp(target.y, b.minY, b.maxY) - y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const reach = (AIR_HOCKEY.MALLET_STEP * dt) / STEP_MS;
+    const k = dist <= reach || dist === 0 ? 1 : reach / dist;
+    x += dx * k;
+    y += dy * k;
+  }
+  const gx = host.x - x;
+  const gy = host.y - y;
+  const gap = Math.sqrt(gx * gx + gy * gy);
+  if (gap > PREDICTION_SNAP) return { x: host.x, y: host.y };
+  if (!target || gap > PREDICTION_SLACK) {
+    const pull = Math.min(1, dt / PREDICTION_EASE_MS);
+    x += gx * pull;
+    y += gy * pull;
+  }
+  return { x, y };
 }

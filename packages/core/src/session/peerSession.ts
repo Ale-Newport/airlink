@@ -102,6 +102,19 @@ export interface PeerSessionOptions {
 const HEADER_BUDGET = 64;
 
 /**
+ * Fragments of one frame handed to the link before waiting for the first of
+ * them to be taken.
+ *
+ * A native send resolves once the radio has accepted the datagram, a round trip
+ * through the bridge each time. Waiting for every one before offering the next
+ * leaves the radio's queue empty for that round trip, and idle for as long as
+ * the JavaScript thread is busy drawing something. A few in hand keep it fed;
+ * a bound keeps a 256 KB frame from being thrown at a GATT queue that holds
+ * 512 datagrams.
+ */
+const FRAGMENT_PIPELINE_DEPTH = 16;
+
+/**
  * In-flight fragmented packets the receiver will hold at once.
  *
  * Must comfortably exceed the reliable send window, or a burst of large packets
@@ -161,8 +174,16 @@ export class PeerSession {
    * file transfer working at all.
    *
    * Fragments of one packet must therefore go out contiguously.
+   *
+   * Two queues rather than one, drained a frame at a time: a BULK frame is
+   * written only when nothing else is waiting. File chunks keep a dozen
+   * multi-kilobyte messages queued on a Bluetooth link - about a second of
+   * radio - and in one FIFO every chat message, every acknowledgement and every
+   * FILE_CHUNK_ACK that would open the sender's window queued behind them.
    */
-  private writeChain: Promise<void> = Promise.resolve();
+  private readonly urgentWrites: (() => Promise<void>)[] = [];
+  private readonly bulkWrites: (() => Promise<void>)[] = [];
+  private draining = false;
   private confirmationPending = false;
   private closed = false;
   private readonly log: Logger;
@@ -243,6 +264,11 @@ export class PeerSession {
 
   get currentLink(): Link | null {
     return this.link;
+  }
+
+  /** Packets the BULK channel has had to resend; see ReliableChannel.retransmissions. */
+  get bulkRetransmissions(): number {
+    return this.bulk.retransmissions;
   }
 
   get isHighBandwidth(): boolean {
@@ -487,6 +513,7 @@ export class PeerSession {
       reliableInFlight: this.reliable.inFlightCount,
       reliableQueued: this.reliable.queuedCount,
       bulkInFlight: this.bulk.inFlightCount,
+      bulkRetransmissions: this.bulk.retransmissions,
       rttMs: this.reliable.smoothedRttMs,
       rtoMs: this.reliable.currentRtoMs,
       clockOffsetMs: this.clockSync.offsetMs,
@@ -633,16 +660,21 @@ export class PeerSession {
     channel: Channel,
     record: { seq: number; payload: Uint8Array; messageType: number; flags: number },
     isRetransmit: boolean,
-  ): void {
-    this.writeEnvelope({
-      channel,
-      flags: EnvelopeFlags.NEEDS_ACK | record.flags | (isRetransmit ? EnvelopeFlags.RETRANSMIT : 0),
-      seq: record.seq,
-      ...this.reliable.ackState(),
-      messageType: record.messageType,
-      timestamp: this.options.clock.wallNow(),
-      payload: record.payload,
-    });
+  ): Promise<void> {
+    // Returned so the channel starts this packet's retransmission timer when it
+    // actually leaves, not when it joined the queue.
+    return this.writeEnvelope(
+      {
+        channel,
+        flags: EnvelopeFlags.NEEDS_ACK | record.flags | (isRetransmit ? EnvelopeFlags.RETRANSMIT : 0),
+        seq: record.seq,
+        ...this.reliable.ackState(),
+        messageType: record.messageType,
+        timestamp: this.options.clock.wallNow(),
+        payload: record.payload,
+      },
+      true,
+    );
   }
 
   private writeEnvelope(envelope: Envelope): void;
@@ -678,7 +710,7 @@ export class PeerSession {
     const promise =
       mode === SendMode.REALTIME
         ? this.writeFrame(link, frame, mode)
-        : this.enqueueWrite(() => this.writeFrame(link, frame, mode));
+        : this.enqueueWrite(() => this.writeFrame(link, frame, mode), envelope.channel === Channel.BULK);
 
     const guarded = promise.catch((err: unknown) => {
       this.packetsDropped++;
@@ -689,16 +721,33 @@ export class PeerSession {
     return undefined;
   }
 
-  /** Run `task` after every previously queued write has finished. */
-  private enqueueWrite(task: () => Promise<void>): Promise<void> {
-    const next = this.writeChain.then(task, task);
-    // Keep the chain alive after a failure; one dropped frame must not wedge
-    // every frame behind it.
-    this.writeChain = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
+  /**
+   * Run `task` once every write ahead of it has finished - every write, or for
+   * a BULK frame every write ahead of it and every non-bulk write queued since.
+   */
+  private enqueueWrite(task: () => Promise<void>, bulk: boolean): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      (bulk ? this.bulkWrites : this.urgentWrites).push(() => task().then(resolve, reject));
+      // Started from a microtask, as the promise chain this replaced did, so
+      // the link is never written to from inside the call that queued the frame.
+      if (!this.draining) void Promise.resolve().then(() => this.drainWrites());
+    });
+  }
+
+  private async drainWrites(): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      for (;;) {
+        const next = this.urgentWrites.shift() ?? this.bulkWrites.shift();
+        if (!next) return;
+        // Never rejects: the task's outcome went to its own caller. One dropped
+        // frame must not wedge every frame behind it.
+        await next().catch(() => undefined);
+      }
+    } finally {
+      this.draining = false;
+    }
   }
 
   private async writeFrame(link: Link, frame: Uint8Array, mode: SendMode): Promise<void> {
@@ -708,9 +757,18 @@ export class PeerSession {
     }
     const packetId = this.nextFragmentPacketId;
     this.nextFragmentPacketId = (this.nextFragmentPacketId + 1) & 0xffff || 1;
+    // Offered in order and taken in order - a link's sends are FIFO - with a
+    // few in hand at a time; see FRAGMENT_PIPELINE_DEPTH.
+    const pending: Promise<void>[] = [];
     for (const piece of fragmentFrame(frame, link.maxDatagramSize, packetId)) {
-      await link.send(piece, mode);
+      if (pending.length >= FRAGMENT_PIPELINE_DEPTH) await pending.shift();
+      const sent = link.send(piece, mode);
+      // Observed here so a failure behind the one being awaited is never an
+      // unhandled rejection; the await below still sees it.
+      sent.catch(() => undefined);
+      pending.push(sent);
     }
+    await Promise.all(pending);
   }
 
   // -- inbound ---------------------------------------------------------------

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Button, Label, haptic, useTheme, type Theme } from '../../../ui/index.js';
+import { Button, FontScaleCap, Label, haptic, useTheme, type Theme } from '../../../ui/index.js';
 import { BoardSurface, Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
@@ -16,11 +16,16 @@ import { CODE_COLOURS, type CodeBreakerState } from '../gameTypes.js';
  * small. Their column is not decoration. How many guesses they have had is the
  * entire tension of the game, and hiding it would leave you racing nobody.
  *
- * Their PEGS are shown too, not just their count. The rules file is explicit
- * that a leader's guess travels in the leader's action and sits on the shared
- * board where the trailing player can read it, so drawing it changes nothing
- * about who can know what - and a column of anonymous rows would imply a
- * secrecy the protocol does not provide.
+ * Their PEGS are not shown while the game is on - only how close each guess
+ * came. They used to be, on the grounds that the leader's guess is in the
+ * shared state anyway, and that made the equalising guess a formality: the code
+ * is unique, so when player one broke it, the answer was sitting in player
+ * two's column waiting to be copied, and every game player one should have won
+ * was a draw. Hiding the pegs does not make the state secret - the rules file
+ * says plainly that a modified client can read it - but it means a player using
+ * this app has to find the break rather than transcribe it. Their feedback
+ * stays, because how close they are is the race; and once the game is over
+ * every peg is drawn, because then there is nothing left to copy.
  *
  * The code itself is in the state from the first frame. It is drawn only once
  * `turn` has gone null, which the room does exactly when the game is no longer
@@ -243,6 +248,7 @@ export function CodeBreakerBoard({
           />
           <History
             attempts={theirs}
+            concealed={!over}
             who={opponentName}
             columnWidth={theirsW}
             rowHeight={rowH}
@@ -390,6 +396,7 @@ export function CodeBreakerBoard({
  */
 function History({
   attempts,
+  concealed = false,
   who,
   columnWidth,
   rowHeight,
@@ -402,6 +409,8 @@ function History({
   codeLength,
 }: {
   attempts: readonly Attempt[];
+  /** Draw that a guess was made and how it scored, but not its colours. */
+  concealed?: boolean;
   who: string;
   columnWidth: number;
   rowHeight: number;
@@ -440,7 +449,7 @@ function History({
                 : playText.codeBreaker.attempt(
                     who,
                     index + 1,
-                    playText.codeBreaker.pegList(letters),
+                    concealed ? playText.codeBreaker.hiddenPegs : playText.codeBreaker.pegList(letters),
                     attempt.exact,
                     attempt.colour,
                   )
@@ -455,6 +464,12 @@ function History({
             <View style={[styles.rowFill, { gap: pegGap }]}>
               {Array.from({ length: codeLength }, (_unusedPeg, slot) => {
                 const peg = attempt === null ? null : attempt.guess[slot] ?? null;
+                if (concealed && peg !== null) {
+                  // A played peg with its colour withheld: solid, so the row
+                  // still reads as a guess made, in the one neutral that is
+                  // not a peg colour.
+                  return <Peg key={slot} size={pegSize} colour={theme.colors.separator} letter={null} />;
+                }
                 return (
                   <Peg
                     key={slot}
@@ -650,12 +665,16 @@ function Peg({
       ]}
     >
       {colour === null || letter === null || size < MIN_LETTERED_PEG ? null : (
-        <Label
-          variant="caption"
-          style={[styles.bold, { fontSize, lineHeight: fontSize + 2, color: inkOn(colour, theme) }]}
-        >
-          {letter}
-        </Label>
+        // Sized from the peg, so the system text size must not enlarge it
+        // again: a letter a third bigger than its circle is cut off by it.
+        <FontScaleCap max={1}>
+          <Label
+            variant="caption"
+            style={[styles.bold, { fontSize, lineHeight: fontSize + 2, color: inkOn(colour, theme) }]}
+          >
+            {letter}
+          </Label>
+        </FontScaleCap>
       )}
     </View>
   );

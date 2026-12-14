@@ -25,11 +25,24 @@ size, and decides.
 
 ## 2. Chunking that follows the link
 
-The chunk size is derived from the **live** link's maximum payload, minus the
-framing overhead. That matters because a transfer that starts on Bluetooth and
-upgrades to Wi-Fi must **adapt mid-flight** rather than restarting: the same
-transfer continues with much larger chunks, and the receiver does not care,
-because chunks are addressed by index rather than by offset.
+Two sizes are involved, and only one of them is fixed.
+
+The **grid** — the chunk size the resume bitmap and the whole-file hash are
+defined over — is chosen once, at offer time. On a Bluetooth link it is small
+(256 bytes on GATT, 1 KB when the L2CAP fast path is already open) and does
+not follow the datagram size of the moment, because the fast path opens about a
+second after a link does and can close again under a transfer.
+
+The **message** — how many adjacent grid chunks one `FILE_CHUNK` carries — is
+recomputed from the **live** link for every message. That matters because a
+transfer that starts on Bluetooth and upgrades to L2CAP or Wi-Fi must **adapt
+mid-flight** rather than restarting: the same transfer continues with much
+larger messages, and the receiver does not care, because chunks are addressed
+by index rather than by offset. On a large-datagram link a message fills one
+datagram. On GATT it starts at one datagram and is allowed to grow to 4 KB of
+fragments while the reliability layer has had nothing to resend, dropping back
+to one datagram the moment it has — so a clean link stops paying a third of
+every message in framing, and a lossy one still gets single datagrams through.
 
 Chunks travel on the `BULK` channel, which is reliable but yields to `RELIABLE`,
 so a 100 MB file cannot starve a conversation happening at the same time.
@@ -62,9 +75,15 @@ after the app was killed, even over a different transport, even the next day.
 
 ## 5. Flow control
 
-A sliding window of in-flight chunks. Without it a fast sender drowns a slow
-link and the reliability layer spends its life retransmitting; with it, the
-window adapts to the measured round trip.
+A sliding window of in-flight chunk messages, bounded by the sender and by the
+credit the receiver grants. Without it a fast sender drowns a slow link and the
+reliability layer spends its life retransmitting.
+
+Two things keep a deep window honest on Bluetooth. A packet's retransmission
+timer starts when it actually leaves for the radio, not when it was queued, so a
+message waiting behind a second of others is not resent while it is still
+waiting. And the session writes BULK frames only when nothing else is waiting,
+so a chat message or an acknowledgement is never queued behind file chunks.
 
 ---
 
@@ -104,6 +123,8 @@ The sender chooses every field in an offer, so:
 ## 8. No file I/O in the core
 
 The module works against an injected interface with `readChunk` / `writeChunk`.
+The receiver acknowledges a chunk only once `writeChunk` has resolved, so the
+bitmap never claims more than the disk holds.
 That keeps it fully testable in memory — the test suite moves a 500 KB file over
 a simulated 180-byte-MTU link, interrupts it, and resumes it over a **new** link
 — and lets the app plug in `react-native-blob-util` without the protocol

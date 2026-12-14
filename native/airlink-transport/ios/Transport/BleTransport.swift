@@ -744,9 +744,23 @@ final class BleTransport: NSObject, AirLinkTransport {
 
     private func pumpCentralOutbound(_ link: BleLink) {
         guard let peripheral = link.peripheral, let rx = link.rxCharacteristic else { return }
+        /*
+         * Reliable datagrams go as write commands whenever the peer's RX takes
+         * them - every AirLink build's does. A write request costs an ATT round
+         * trip per datagram, one 180-byte datagram per connection interval or
+         * two, which held a file sent from the dialling phone to a few KB/s
+         * while the same file the other way, as notifications, ran at the
+         * radio's pace. A command is no less reliable than a notification, and
+         * the same argument holds for both (see pumpPeripheralOutbound): the
+         * link layer retransmits until the controller acknowledges, so one is
+         * lost only with the connection, and the session above resends
+         * whatever a dropped connection took with it. Requests remain for a
+         * peer whose characteristic offers nothing else.
+         */
+        let reliableAsCommand = rx.properties.contains(.writeWithoutResponse)
 
         while let head = link.outbound.first {
-            if head.reliable {
+            if head.reliable && !reliableAsCommand {
                 // One outstanding write-with-response at a time. CoreBluetooth
                 // will happily accept an unbounded number and queue them where
                 // we cannot see or bound them; keeping it singular turns the
@@ -763,6 +777,9 @@ final class BleTransport: NSObject, AirLinkTransport {
                 // is only lossy if this flag is ignored: the queue is finite and
                 // a write past it is dropped by the stack with no error.
                 guard peripheral.canSendWriteWithoutResponse else { return }
+                // A request still awaiting its response goes first, or a
+                // reliable datagram could overtake the one before it.
+                guard !head.reliable || link.reliableInFlight == nil else { return }
                 link.outbound.removeFirst()
                 link.outboundBytes -= head.data.count
                 peripheral.writeValue(head.data, for: rx, type: .withoutResponse)

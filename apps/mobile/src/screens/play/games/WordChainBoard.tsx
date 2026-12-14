@@ -1,10 +1,14 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { TextInput, View } from 'react-native';
-import { Button, Label, haptic, useTheme } from '../../../ui/index.js';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { TextInput, View, useWindowDimensions } from 'react-native';
+import { Button, FontScaleCap, Label, haptic, useTheme } from '../../../ui/index.js';
 import { Hint, MIN_TARGET, PlayerBar, inkFor, useInk } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
-import { MAX_WORD_LENGTH, MIN_WORD_LENGTH, isWord, type WordChainState } from '../gameTypes.js';
+import { MAX_WORD_LENGTH, MIN_WORD_LENGTH, WORD_LIMIT, chainLetterIndex, isWord, type WordChainState } from '../gameTypes.js';
+// The letter rule skips dead ends now, so it is no longer a projection this
+// screen can safely recompute: it is a rule, and a second copy of a rule is
+// what lets two phones disagree. Reached by the same relative path gameTypes.ts
+// uses, until that file can re-export these alongside the state type.
 
 /**
  * Word Chain.
@@ -22,6 +26,16 @@ import { MAX_WORD_LENGTH, MIN_WORD_LENGTH, isWord, type WordChainState } from '.
  * and the chain gets whatever is left, in whole rows. That is why this file
  * does arithmetic rather than lean on flexbox - flex would have distributed the
  * overflow instead of refusing it.
+ *
+ * THE KEYBOARD STAYS UP. The field is editable for the whole game, not only on
+ * your own turn: toggling `editable` resigns the field, so the keyboard used to
+ * drop every time a word was played and come back only when tapped for. Typing
+ * ahead while your friend thinks is harmless - Play and the return key both
+ * check the turn, and the line under the controls says why nothing happened.
+ *
+ * GIVING UP TAKES TWO TAPS. A pass loses the game outright (see the rules
+ * file), and one tap on a button beside Play was all it took. The first tap
+ * arms it and says what the second will do; the second concedes.
  *
  * THE REDUCER IS STILL THE JUDGE. `dispatch` is asked about every word, always,
  * and only once it has said no does this file look at the word itself - and
@@ -63,6 +77,11 @@ const HERO_MAX = 108;
  * player gets told, in words, that the word is too long.
  */
 const FIELD_OVERSHOOT = 4;
+/** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
+const BOARD_TEXT_SCALE = 1.35;
+/** How long "I'm stuck" stays armed for its second tap before it lets go. */
+const PASS_ARM_MS = 4_000;
+
 
 export function WordChainBoard({
   state,
@@ -78,28 +97,44 @@ export function WordChainBoard({
 }: GameRendererProps<WordChainState>): React.JSX.Element {
   const theme = useTheme();
   const ink = useInk();
+  const textScale = Math.min(BOARD_TEXT_SCALE, Math.max(1, useWindowDimensions().fontScale));
 
   const [draft, setDraft] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [passArmed, setPassArmed] = useState(false);
 
   /*
-   * The rules file exports `requiredLetter`, but gameTypes.ts re-exports only
-   * the state type and this screen may not reach outside the app for the rest.
-   * Recomputing it is safe where duplicating a RULE would not be: it is a
-   * projection of shared state, so both phones read the same last word and
-   * reach the same letter, and nothing here is ever asked to judge a move.
+   * The letter, and where in the last word it came from - usually its last
+   * letter, but the one before a dead end like the "x" of "apex". Both come
+   * from the rules file, so the letter shown is the letter the reducer checks.
    */
   const last = state.words[state.words.length - 1] ?? null;
-  const letter = last === null || last.length === 0 ? null : (last[last.length - 1] as string);
+  const letterAt = last === null || last.length === 0 ? -1 : chainLetterIndex(last);
+  const letter = last === null || letterAt < 0 ? null : (last[letterAt] as string);
+  /** The dead-end letter that was skipped, if one was. */
+  const skipped = last !== null && letterAt >= 0 && letterAt < last.length - 1 ? (last.slice(-1) as string) : null;
 
+  const over = state.loser !== null || state.words.length >= WORD_LIMIT;
   const myTurn = turn === local;
   const canAct = live && myTurn;
+
+  // An armed concession lets go on its own, and the moment anything changes
+  // under it: a new word, the turn moving on, the link dropping.
+  useEffect(() => {
+    if (!passArmed) return;
+    const timer = setTimeout(() => setPassArmed(false), PASS_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [passArmed]);
+  useEffect(() => setPassArmed(false), [canAct, state.words.length]);
   /** Never a dead control: either the room's reason, or the turn. */
   const blockedReason = disabledReason ?? (myTurn ? null : playText.room.notYourTurn);
 
   // -- the vertical budget --------------------------------------------------
 
-  const aboveHero = PLAYER_BAR + theme.spacing.lg + CAPTION_LINE + theme.spacing.sm;
+  // The rows of type grow with the system text size; the hero letter does not
+  // (it is drawn at a computed size, which is the whole of its sizing).
+  const scaled = (points: number): number => Math.ceil(points * textScale);
+  const aboveHero = scaled(PLAYER_BAR) + theme.spacing.lg + scaled(CAPTION_LINE) + theme.spacing.sm;
   const heroToInput = theme.spacing.md + INPUT_ROW;
   /*
    * The letter takes what is left of the top half after the caption and the
@@ -110,9 +145,12 @@ export function WordChainBoard({
    */
   const hero = Math.max(44, Math.min(HERO_MAX, width * 0.32, height / 2 - aboveHero - heroToInput));
 
+  const buttonRow = scaled(BUTTON_ROW);
+  const noteRow = scaled(NOTE_ROW);
+  const chainRow = scaled(CHAIN_ROW);
   const chainTop =
-    aboveHero + hero + heroToInput + theme.spacing.sm + BUTTON_ROW + NOTE_ROW + theme.spacing.lg + CHAIN_HEAD;
-  const rows = Math.max(0, Math.min(CHAIN_MAX_ROWS, Math.floor((height - chainTop) / CHAIN_ROW)));
+    aboveHero + hero + heroToInput + theme.spacing.sm + buttonRow + noteRow + theme.spacing.lg + scaled(CHAIN_HEAD);
+  const rows = Math.max(0, Math.min(CHAIN_MAX_ROWS, Math.floor((height - chainTop) / chainRow)));
 
   /*
    * Most recent first, and only what fits. Seat parity gives the author: play
@@ -136,6 +174,10 @@ export function WordChainBoard({
   // -- playing --------------------------------------------------------------
 
   const submit = useCallback(() => {
+    // The field stays editable off-turn so the keyboard stays up; the return
+    // key must not send from there. The note under the controls already says
+    // whose turn it is.
+    if (!canAct) return;
     // Trimmed and lowercased before it goes anywhere: decodeAction lowercases
     // on both devices anyway, but the message below has to look at the same
     // word the reducer saw or it will explain the wrong thing.
@@ -149,12 +191,18 @@ export function WordChainBoard({
     }
     haptic('warning');
     setMessage(refusalFor(word, letter, state.words));
-  }, [dispatch, draft, letter, state.words]);
+  }, [canAct, dispatch, draft, letter, state.words]);
 
   const concede = useCallback(() => {
+    if (!passArmed) {
+      haptic('warning');
+      setPassArmed(true);
+      return;
+    }
+    setPassArmed(false);
     // The rules encode a pass with a null payload; there is nothing to say.
     dispatch('pass', null);
-  }, [dispatch]);
+  }, [dispatch, passArmed]);
 
   const empty = draft.trim().length === 0;
 
@@ -176,8 +224,10 @@ export function WordChainBoard({
    */
   const note = !canAct
     ? blockedReason
+    : passArmed
+    ? playText.wordChain.passConfirmNote
     : (message ?? (empty ? playText.wordChain.typeAWord : playText.wordChain.passWarning));
-  const refused = canAct && message !== null;
+  const refused = canAct && (message !== null || passArmed);
 
   return (
     // Both numbers, and a clip. The arithmetic above already keeps the chain
@@ -188,8 +238,12 @@ export function WordChainBoard({
 
       <View style={{ height: theme.spacing.lg }} />
 
-      <Label variant="caption" tone="tertiary" align="center">
-        {letter === null ? playText.wordChain.openingFree : playText.wordChain.startsWith}
+      <Label variant="caption" tone="tertiary" align="center" numberOfLines={1}>
+        {letter === null
+          ? playText.wordChain.openingFree
+          : skipped !== null
+          ? playText.wordChain.skipped(skipped.toUpperCase())
+          : playText.wordChain.startsWith}
       </Label>
 
       <View style={{ height: theme.spacing.sm }} />
@@ -201,16 +255,22 @@ export function WordChainBoard({
         accessibilityLabel={
           letter === null
             ? playText.wordChain.openingFree
+            : skipped !== null
+            ? playText.wordChain.skippedSpoken(skipped.toUpperCase(), letter.toUpperCase())
             : playText.wordChain.startsWithSpoken(letter.toUpperCase())
         }
         style={{ height: hero, alignItems: 'center', justifyContent: 'center' }}
       >
-        <Label
-          tone={letter === null ? 'tertiary' : 'accent'}
-          style={{ fontSize: hero, lineHeight: hero, fontWeight: '700', letterSpacing: -2 }}
-        >
-          {letter === null ? playText.wordChain.openLetter : letter.toUpperCase()}
-        </Label>
+        {/* Sized to the box it was given, so the system text size must not
+            scale it again on top: that is what clipped the letter. */}
+        <FontScaleCap max={1}>
+          <Label
+            tone={letter === null ? 'tertiary' : 'accent'}
+            style={{ fontSize: hero, lineHeight: hero, fontWeight: '700', letterSpacing: -2 }}
+          >
+            {letter === null ? playText.wordChain.openLetter : letter.toUpperCase()}
+          </Label>
+        </FontScaleCap>
       </View>
 
       <View style={{ height: theme.spacing.md }} />
@@ -232,7 +292,12 @@ export function WordChainBoard({
         // to fix the same word - and the layout above exists precisely so the
         // field is still visible while it is open.
         submitBehavior="submit"
-        editable={canAct}
+        // Editable for the whole game rather than only on this player's turn.
+        // See "THE KEYBOARD STAYS UP" above.
+        editable={!over}
+        // The field's height is fixed by the budget above; text that grew past
+        // this would be cut in half by its own box.
+        maxFontSizeMultiplier={BOARD_TEXT_SCALE}
         // Autocorrect on a word game is actively hostile: it rewrites a word the
         // dictionary would have accepted, and capitalisation would break the
         // lowercase alphabet the validator insists on.
@@ -251,7 +316,7 @@ export function WordChainBoard({
           backgroundColor: theme.colors.surfaceElevated,
           color: theme.colors.text,
           fontSize: theme.typography.title2.fontSize,
-          opacity: canAct ? 1 : 0.5,
+          opacity: over ? 0.5 : 1,
         }}
       />
 
@@ -263,17 +328,22 @@ export function WordChainBoard({
         side by side, and each copy would push the chain down by a line it was
         never given - see BUTTON_ROW.
       */}
-      <View style={{ height: BUTTON_ROW, flexDirection: 'row', gap: theme.spacing.sm }}>
+      <View style={{ height: buttonRow, flexDirection: 'row', gap: theme.spacing.sm }}>
         <Button
           title={playText.wordChain.play}
           onPress={submit}
           disabled={!canAct || empty}
           style={{ flex: 1 }}
         />
-        <Button title={playText.wordChain.pass} variant="secondary" onPress={concede} disabled={!canAct} />
+        <Button
+          title={passArmed ? playText.wordChain.passConfirm : playText.wordChain.pass}
+          variant={passArmed ? 'danger' : 'secondary'}
+          onPress={concede}
+          disabled={!canAct}
+        />
       </View>
 
-      <View style={{ height: NOTE_ROW, justifyContent: 'center' }}>
+      <View style={{ height: noteRow, justifyContent: 'center' }}>
         {note === null ? null : (
           <Label variant="footnote" tone={refused ? 'danger' : 'tertiary'} align="center" numberOfLines={1}>
             {note}
@@ -283,7 +353,7 @@ export function WordChainBoard({
 
       <View style={{ height: theme.spacing.lg }} />
 
-      <Label variant="caption" tone="tertiary" style={{ height: CHAIN_HEAD }}>
+      <Label variant="caption" tone="tertiary" style={{ height: scaled(CHAIN_HEAD) }}>
         {playText.wordChain.chainTitle}
       </Label>
 
@@ -310,7 +380,7 @@ export function WordChainBoard({
                 accessible
                 accessibilityLabel={playText.wordChain.wordBy(word, name)}
                 style={{
-                  height: CHAIN_ROW,
+                  height: chainRow,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: theme.spacing.sm,
@@ -324,15 +394,16 @@ export function WordChainBoard({
                   numberOfLines={1}
                   style={{ flex: 1, color: inkFor(ink, owner, local), opacity: newest ? 1 : 0.65 }}
                 >
-                  {/* The newest word's final letter is where the huge letter
-                      above came from, so it is marked as such rather than left
-                      for the player to work out. */}
-                  {newest ? word.slice(0, -1) : word}
+                  {/* The newest word's letter that the huge one above came from -
+                      its last, or the one before a dead end - is marked as such
+                      rather than left for the player to work out. */}
+                  {newest ? word.slice(0, letterAt) : word}
                   {newest ? (
                     <Label variant="callout" style={{ color: theme.colors.accent, fontWeight: '700' }}>
-                      {word.slice(-1)}
+                      {word.slice(letterAt, letterAt + 1)}
                     </Label>
                   ) : null}
+                  {newest ? word.slice(letterAt + 1) : null}
                 </Label>
               </View>
             );

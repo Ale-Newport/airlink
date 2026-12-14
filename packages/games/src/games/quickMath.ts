@@ -49,7 +49,8 @@
  * Where the problems live, and why they are not in the state
  * ---------------------------------------------------------------------------
  * The ten problems are DERIVED from the shared seed by a pure function and
- * recomputed on demand, exactly as trivia.ts derives its deck. They are not a
+ * recomputed on demand, exactly as trivia.ts derives its deck - and no two of
+ * them are the same problem, so nobody scores twice for remembering one. They are not a
  * field of QuickMathState, so a snapshot on the wire carries the seed and
  * nothing else about the questions: six to ten small integers and two player
  * ids, measuring 36 bytes of CBOR for short ids and about 100 for a pair of
@@ -139,19 +140,21 @@ function between(rng: SeededGameRandom, lo: number, hi: number): number {
 }
 
 /**
- * The problem for one round.
+ * One draw of a problem, from its own generator.
  *
- * Seeded PER ROUND rather than by walking one generator through all ten, so any
- * round can be recomputed on its own: a device that joins from a snapshot knows
- * only the seed and the round number, and must arrive at the same problem as the
- * peer that has been playing since the first question.
+ * Seeded per round AND per attempt, so any problem can be recomputed from the
+ * seed alone: a device that joins from a snapshot knows only the seed and the
+ * round number, and must arrive at the same problem as the peer that has been
+ * playing since the first question.
  *
  * The three shapes are sized to be done in the head: two-digit addition, a
  * subtraction whose answer is chosen first so it can never go negative, and a
  * multiplication inside the twelve times table.
  */
-export function problemAt(seed: number, round: number): QuickMathProblem {
-  const rng = new SeededGameRandom((seed ^ Math.imul(round + 1, 0x9e3779b1)) >>> 0);
+function drawProblem(seed: number, round: number, attempt: number): QuickMathProblem {
+  const rng = new SeededGameRandom(
+    (seed ^ Math.imul(round + 1, 0x9e3779b1) ^ Math.imul(attempt, 0x85ebca6b)) >>> 0,
+  );
   switch (rng.nextInt(3)) {
     case 0: {
       const left = between(rng, 12, 89);
@@ -171,9 +174,59 @@ export function problemAt(seed: number, round: number): QuickMathProblem {
   }
 }
 
-/** All ten problems of a match, for a preview screen or a post-match summary. */
+/**
+ * The same problem for a player, whichever way round it is written: 7 x 8 and
+ * 8 x 7 are one fact, and so are 12 + 30 and 30 + 12.
+ */
+function sameProblem(a: QuickMathProblem, b: QuickMathProblem): boolean {
+  if (a.op !== b.op) return false;
+  if (a.left === b.left && a.right === b.right) return true;
+  return a.op !== '-' && a.left === b.right && a.right === b.left;
+}
+
+/**
+ * Draws before a repeat is let through. Unreachable in practice - the chance of
+ * forty draws in a row all landing on one of nine earlier problems is far below
+ * anything that will ever happen - but it keeps the loop visibly finite.
+ */
+const MAX_REDRAWS = 40;
+
+/** The last match's problems. Nothing writes to a problem, so one list can be shared. */
+let problemCache: { readonly seed: number; readonly list: readonly QuickMathProblem[] } | null = null;
+
+/**
+ * All ten problems of a match, each different from every one before it.
+ *
+ * Drawing each round independently repeated a problem in about one match in
+ * twenty, and a repeat is a free point for whoever remembers the answer. So a
+ * round whose first draw matches an earlier round draws again, with the next
+ * attempt number, until it does not. That makes a round depend on the rounds
+ * before it, which is why the whole list is built here and `problemAt` reads
+ * from it rather than computing one round alone - ten draws, and a cache, so
+ * this is no slower in practice than the single draw it replaced.
+ */
 export function problems(seed: number): readonly QuickMathProblem[] {
-  return Array.from({ length: ROUNDS }, (_, round) => problemAt(seed, round));
+  const key = seed >>> 0;
+  if (problemCache !== null && problemCache.seed === key) return problemCache.list;
+  const list: QuickMathProblem[] = [];
+  for (let round = 0; round < ROUNDS; round++) {
+    let attempt = 0;
+    let problem = drawProblem(key, round, attempt);
+    while (attempt < MAX_REDRAWS && list.some((earlier) => sameProblem(earlier, problem))) {
+      attempt += 1;
+      problem = drawProblem(key, round, attempt);
+    }
+    list.push(problem);
+  }
+  problemCache = { seed: key, list };
+  return list;
+}
+
+/** The problem for one round. See `problems`: no two rounds of a match are the same. */
+export function problemAt(seed: number, round: number): QuickMathProblem {
+  // Past the last round there is nothing to be distinct from; nothing in the
+  // rules asks, but a caller that does still gets a problem rather than a throw.
+  return problems(seed)[round] ?? drawProblem(seed >>> 0, round, 0);
 }
 
 /** The problem being answered, or null once the match is over. */
@@ -255,7 +308,8 @@ function complete(answers: readonly (QuickMathAnswer | null)[]): boolean {
 export const quickMath: GameDefinition<QuickMathState, QuickMathAction> = {
   id: 'quick-math',
   name: 'Quick Math',
-  protocolVersion: 1,
+  /** 2: no problem repeats within a match, which changes the problems some seeds deal. */
+  protocolVersion: 2,
   mode: GameMode.TURN_BASED,
   minPlayers: 2,
   maxPlayers: 2,
@@ -327,6 +381,10 @@ export const quickMath: GameDefinition<QuickMathState, QuickMathAction> = {
       winners: [winner],
       reason: `${Math.max(first, second)}-${Math.min(first, second)} over ten problems`,
     };
+  },
+
+  concurrent(state): boolean {
+    return state.round < ROUNDS;
   },
 
   currentTurn(state): PlayerId | null {

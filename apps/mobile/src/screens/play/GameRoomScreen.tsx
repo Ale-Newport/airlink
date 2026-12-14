@@ -120,6 +120,12 @@ export function GameRoomScreen(): React.JSX.Element {
     [navigation, params.gameId, params.peerKey],
   );
 
+  // Both phones asked for this game at once and the other one's was kept.
+  const autoJoin = room.autoJoin;
+  useEffect(() => {
+    if (autoJoin) goToRematch(autoJoin);
+  }, [autoJoin, goToRematch]);
+
   const rematchBanner = room.incomingRematch ? (
     <>
       <Card>

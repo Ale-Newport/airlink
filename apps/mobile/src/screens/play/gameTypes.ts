@@ -125,16 +125,20 @@ export type {
 export {
   FIELD_H as PONG_FIELD_H,
   FIELD_W as PONG_FIELD_W,
+  WIN_SCORE as PONG_WIN_SCORE,
   PongPhase,
   lerpPongState,
   pongView,
+  predictPaddleY,
 } from '../../../../../packages/games/src/games/pong.js';
-export type { PongState, PongView } from '../../../../../packages/games/src/games/pong.js';
+export type { PongDir, PongState, PongView } from '../../../../../packages/games/src/games/pong.js';
 
 export {
   AIR_HOCKEY,
+  aimTarget as airHockeyAimTarget,
   airHockeyView,
   lerpAirHockey,
+  predictMallet,
 } from '../../../../../packages/games/src/games/airHockey.js';
 export type {
   AirHockeyState,
@@ -184,6 +188,7 @@ export { PAIRS as MEMORY_PAIRS } from '../../../../../packages/games/src/games/m
 export type { MemoryDuelState } from '../../../../../packages/games/src/games/memoryDuel.js';
 
 export type { SlidingPuzzleState } from '../../../../../packages/games/src/games/slidingPuzzle.js';
+export { MOVE_LIMIT as SLIDING_MOVE_LIMIT } from '../../../../../packages/games/src/games/slidingPuzzle.js';
 
 export {
   ROUNDS as RPS_ROUNDS,
@@ -214,6 +219,7 @@ export type { QuickMathProblem } from '../../../../../packages/games/src/games/q
 export type { QuickMathState } from '../../../../../packages/games/src/games/quickMath.js';
 
 export type { WordChainState } from '../../../../../packages/games/src/games/wordChain.js';
+export { WORD_LIMIT, chainLetterIndex } from '../../../../../packages/games/src/games/wordChain.js';
 
 export {
   ROUNDS as QUIZ_ROUNDS,

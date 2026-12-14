@@ -382,6 +382,10 @@ export const rockPaperScissors: GameDefinition<RockPaperScissorsState, RockPaper
    * player who has yet to act in the current phase. It is an ordering for the
    * UI, not a rule; nothing rejects an action that arrives out of it.
    */
+  concurrent(state): boolean {
+    return !matchOver(state);
+  },
+
   currentTurn(state): PlayerId | null {
     if (matchOver(state)) return null;
     const waitingToCommit = state.commits.findIndex((c) => c === null);

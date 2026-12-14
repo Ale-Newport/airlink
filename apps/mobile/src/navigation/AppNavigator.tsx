@@ -4,6 +4,7 @@ import {
   NavigationContainer,
   DarkTheme,
   DefaultTheme,
+  StackActions,
   useNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -198,7 +199,14 @@ export function AppNavigator({
     if (!notificationCentre) return undefined;
     return notificationCentre.onOpened((target) => {
       if (!target || !navigationRef.isReady()) return;
-      if (target.screen === 'GameRoom') navigationRef.navigate('GameRoom', target.params);
+      if (target.screen === 'GameRoom') {
+        // Over an open game, replace it: see GameInviteHost.
+        if (navigationRef.getCurrentRoute()?.name === 'GameRoom') {
+          navigationRef.dispatch(StackActions.replace('GameRoom', target.params));
+        } else {
+          navigationRef.navigate('GameRoom', target.params);
+        }
+      }
       else navigationRef.navigate('Conversation', target.params);
     });
   }, [navigationRef, notificationCentre]);

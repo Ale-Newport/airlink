@@ -254,13 +254,25 @@ function largestQuestion(random: GameRandom, subject: Country): QuizQuestion {
 }
 
 /**
+ * Countries with real territory in two of the table's regions: Turkey and
+ * Kazakhstan reach into Europe, Egypt's Sinai is in Asia, and Indonesia's half
+ * of New Guinea is in Oceania. The table has to file each under one region, but
+ * a player who knows the map is right to call Turkey European - so none of them
+ * is ever offered as a WRONG answer to "which of these is in <region>?". As the
+ * right answer they are still fair: Turkey is in Asia, whatever else it is in.
+ */
+const STRADDLES_REGIONS: ReadonlySet<string> = new Set(['TR', 'KZ', 'EG', 'ID']);
+
+/**
  * "Which of these is in <region>?" - the one question where same-region
  * distractors would be wrong, because they would all be correct. The three
  * wrong answers are drawn from the rest of the world at large rather than from
- * one other region, so the odd-one-out cannot be spotted from the pattern.
+ * one other region, so the odd-one-out cannot be spotted from the pattern - and
+ * never from a country that is partly in the region asked about, which would
+ * make a second option right as well.
  */
 function regionQuestion(random: GameRandom, subject: Country): QuizQuestion {
-  const elsewhere = COUNTRIES.filter((c) => c.region !== subject.region);
+  const elsewhere = COUNTRIES.filter((c) => c.region !== subject.region && !STRADDLES_REGIONS.has(c.code));
   return arrange(
     random,
     `Which of these countries is in ${subject.region}?`,
@@ -435,6 +447,10 @@ export function createQuizDuel(config: QuizDuelConfig): GameDefinition<QuizDuelS
       return { kind: GameStatusKind.WON, winners: [winner], reason: `${Math.max(a, b)} points to ${Math.min(a, b)}` };
     },
 
+    concurrent(state): boolean {
+      return state.round < ROUNDS;
+    },
+
     currentTurn(state): PlayerId | null {
       if (state.round >= ROUNDS) return null;
       for (let seat = 0; seat < SEATS; seat++) {
@@ -576,6 +592,7 @@ export const capitalDuel = createQuizDuel({
 export const geographyDuel = createQuizDuel({
   id: 'geography-duel',
   name: 'Geography Duel',
-  protocolVersion: 1,
+  /** 2: transcontinental countries are no longer wrong answers to a region question. */
+  protocolVersion: 2,
   generate: geographyQuestions,
 });

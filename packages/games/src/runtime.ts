@@ -76,6 +76,8 @@ export interface StateEnvelope {
   readonly seq: Readonly<Record<PlayerId, number>>;
   readonly version: number;
   readonly elapsedMs: number;
+  /** The shared random generator's position. Absent from an older peer. */
+  readonly random?: number;
 }
 
 /**
@@ -144,6 +146,11 @@ export class GameSession<TState, TAction extends GameAction = GameAction> {
 
   get turn(): PlayerId | null {
     return this.options.definition.currentTurn?.(this.state) ?? null;
+  }
+
+  /** True while every player may act at once. See GameDefinition.concurrent. */
+  get isConcurrent(): boolean {
+    return this.options.definition.concurrent?.(this.state) ?? false;
   }
 
   get isLocalTurn(): boolean {
@@ -375,6 +382,7 @@ export class GameSession<TState, TAction extends GameAction = GameAction> {
       seq,
       version: this.version,
       elapsedMs: this.elapsedMs,
+      random: this.random.position,
     };
   }
 
@@ -409,6 +417,19 @@ export class GameSession<TState, TAction extends GameAction = GameAction> {
      * behind `serveAt`, freezing the mallets again until the next snapshot.
      */
     if (envelope.version === this.adoptedHostVersion && envelope.elapsedMs < this.adoptedHostElapsedMs) return false;
+    /*
+     * Older than a move of the host's we already hold. A best-effort snapshot
+     * can overtake nothing, but it can be OVERTAKEN - still in flight on the
+     * old link while the host's next move arrived on the new one. Adopting it
+     * would take that move back, and the reliable copy of the move, already
+     * applied once, would then be refused as a duplicate: each phone believes
+     * it is the other's turn, for ever.
+     */
+    for (const player of this.options.setup.players) {
+      if (player === this.options.localPlayer) continue;
+      const theirs = envelope.seq[player];
+      if (typeof theirs === 'number' && theirs < (this.nextSeqByPlayer.get(player) ?? 0)) return false;
+    }
     let next: TState;
     try {
       next = this.options.definition.decodeState(envelope.state);
@@ -420,6 +441,7 @@ export class GameSession<TState, TAction extends GameAction = GameAction> {
     this.adoptedHostVersion = envelope.version;
     this.adoptedHostElapsedMs = envelope.elapsedMs;
     this.elapsedMs = envelope.elapsedMs;
+    if (typeof envelope.random === 'number' && Number.isInteger(envelope.random)) this.random.position = envelope.random;
     this.nextSeqByPlayer.clear();
     for (const [player, seq] of Object.entries(envelope.seq)) {
       if (Number.isInteger(seq) && seq >= 0) this.nextSeqByPlayer.set(player, seq);
@@ -533,50 +555,190 @@ export interface TimedSnapshot<T> {
   readonly value: T;
 }
 
+export interface SnapshotInterpolatorOptions {
+  /** Snapshots kept. Four at fifteen a second is a quarter of a second of history. */
+  readonly capacity?: number;
+  /** How far past the newest snapshot the picture may be carried on its own. */
+  readonly maxExtrapolateMs?: number;
+}
+
 /**
- * Holds the last two authoritative snapshots and renders a point between them.
+ * Holds the last few authoritative snapshots and renders a point between them.
  *
  * Rendering slightly in the past (by `delayMs`) is what makes motion look
- * smooth: it guarantees there is always a newer snapshot to interpolate toward,
- * so a late packet costs a few milliseconds of lag instead of a visible jump.
+ * smooth: there is nearly always a newer snapshot to interpolate toward, so a
+ * late packet costs a few milliseconds of lag instead of a visible jump.
+ *
+ * TWO SNAPSHOTS WERE NOT ENOUGH. With the host sending every 66 ms and the
+ * picture drawn 120 ms behind, the point being drawn is almost always OLDER
+ * than the second-newest snapshot, so a buffer of two held that snapshot still
+ * for most of every interval - about four frames in five frozen, then a jump. A
+ * ring of several covers the delay with room to spare.
+ *
+ * TIMED BY THE HOST'S CLOCK. A snapshot is placed on the timeline by the
+ * host's own `elapsedMs`, mapped onto this device's clock through a smoothed
+ * offset, rather than by when it happened to arrive. Arrival times carry the
+ * radio's jitter - two snapshots taken 66 ms apart can land 10 ms apart - and
+ * interpolating on them makes the puck speed up and slow down for no reason.
+ * The offset follows a packet that arrives EARLIER than expected at once (the
+ * link can only add delay, so the earliest arrival is the truest) and drifts
+ * up slowly, so one late packet does not drag the whole picture back. A jump
+ * too big to be jitter - the host paused while the link was down - is adopted
+ * outright. Without a host time the arrival time is used, as before.
+ *
+ * STARVED, IT EXTRAPOLATES BRIEFLY. When the newest snapshot is already in the
+ * past the motion is carried on along the last two for up to
+ * `maxExtrapolateMs`, then held: a short gap reads as motion, a long one as a
+ * pause rather than a puck sailing through a wall. The game's lerp sees `t`
+ * above 1 and decides what may be carried on - a goal or a serve never is.
  */
 export class SnapshotInterpolator<T> {
-  private previous: TimedSnapshot<T> | null = null;
-  private latest: TimedSnapshot<T> | null = null;
+  /** Oldest first. `at` is the host's clock when there is one, else arrival. */
+  private buffer: TimedSnapshot<T>[] = [];
+  /** Local clock minus host clock, smoothed. Null until the first timed push. */
+  private offset: number | null = null;
+  private readonly capacity: number;
+  private readonly maxExtrapolateMs: number;
+
+  /** An offset this far from the estimate is a new timeline, not jitter. */
+  private static readonly REBASE_MS = 500;
+  /** How much of a LATER-than-expected arrival is believed, per snapshot. */
+  private static readonly DRIFT_UP = 0.02;
+  /** How much of an EARLIER-than-expected arrival is believed, per snapshot. */
+  private static readonly DRIFT_DOWN = 0.5;
 
   constructor(
     private readonly lerp: (from: T, to: T, t: number) => T,
-    /** How far behind the newest snapshot to render. One snapshot interval is typical. */
+    /** How far behind the newest snapshot to render. About two intervals is typical. */
     private readonly delayMs = 100,
-  ) {}
+    options: SnapshotInterpolatorOptions = {},
+  ) {
+    this.capacity = Math.max(2, Math.floor(options.capacity ?? 6));
+    this.maxExtrapolateMs = Math.max(0, options.maxExtrapolateMs ?? 50);
+  }
 
-  push(value: T, at: number): void {
-    if (this.latest && at <= this.latest.at) return; // stale or duplicate
-    this.previous = this.latest;
-    this.latest = { at, value };
+  /**
+   * Add a snapshot.
+   *
+   * `receivedAt` is this device's clock when it arrived; `hostMs`, when given,
+   * is the host's simulated clock when it was taken. A snapshot older than the
+   * newest is dropped; one with the newest's own time replaces it (the host's
+   * board can change without its clock moving - a shot, a resync).
+   */
+  push(value: T, receivedAt: number, hostMs?: number): void {
+    let at = receivedAt;
+    if (hostMs !== undefined && Number.isFinite(hostMs)) {
+      const observed = receivedAt - hostMs;
+      const estimate = this.offset;
+      if (estimate === null || Math.abs(observed - estimate) > SnapshotInterpolator.REBASE_MS) {
+        this.offset = observed;
+      } else {
+        const gain = observed < estimate ? SnapshotInterpolator.DRIFT_DOWN : SnapshotInterpolator.DRIFT_UP;
+        this.offset = estimate + (observed - estimate) * gain;
+      }
+      at = hostMs;
+    } else if (this.offset !== null) {
+      // A caller that mixes timed and untimed pushes gets arrival times mapped
+      // back onto the host's clock, so the two never interleave out of order.
+      at = receivedAt - this.offset;
+    }
+
+    const newest = this.buffer[this.buffer.length - 1];
+    if (newest && at < newest.at) return; // stale
+    if (newest && at === newest.at) {
+      this.buffer[this.buffer.length - 1] = { at, value };
+      return;
+    }
+    this.buffer.push({ at, value });
+    if (this.buffer.length > this.capacity) this.buffer.shift();
   }
 
   /** The state to draw right now, or null before the first snapshot. */
   sample(now: number): T | null {
-    if (!this.latest) return null;
-    if (!this.previous) return this.latest.value;
-    const target = now - this.delayMs;
-    const span = this.latest.at - this.previous.at;
-    if (span <= 0) return this.latest.value;
-    const t = (target - this.previous.at) / span;
-    if (t <= 0) return this.previous.value;
-    if (t >= 1) return this.latest.value;
-    return this.lerp(this.previous.value, this.latest.value, t);
+    const buffer = this.buffer;
+    const newest = buffer[buffer.length - 1];
+    if (!newest) return null;
+    if (buffer.length === 1) return newest.value;
+
+    // The moment being drawn, on the same clock as `at`.
+    const target = now - this.delayMs - (this.offset ?? 0);
+
+    const oldest = buffer[0] as TimedSnapshot<T>;
+    if (target <= oldest.at) return oldest.value;
+
+    if (target >= newest.at) {
+      const before = buffer[buffer.length - 2] as TimedSnapshot<T>;
+      const span = newest.at - before.at;
+      const over = Math.min(target - newest.at, this.maxExtrapolateMs);
+      if (span <= 0 || over <= 0) return newest.value;
+      return this.lerp(before.value, newest.value, 1 + over / span);
+    }
+
+    // The pair either side of the target. A handful of entries: a scan is fine.
+    for (let i = buffer.length - 1; i > 0; i--) {
+      const from = buffer[i - 1] as TimedSnapshot<T>;
+      if (from.at > target) continue;
+      const to = buffer[i] as TimedSnapshot<T>;
+      const span = to.at - from.at;
+      if (span <= 0) return to.value;
+      return this.lerp(from.value, to.value, (target - from.at) / span);
+    }
+    return newest.value;
   }
 
   get hasData(): boolean {
-    return this.latest !== null;
+    return this.buffer.length > 0;
   }
 
   reset(): void {
-    this.previous = null;
-    this.latest = null;
+    this.buffer = [];
+    this.offset = null;
   }
 }
 
 export { createContext };
+
+// ---------------------------------------------------------------------------
+// Keeping two devices on one order
+// ---------------------------------------------------------------------------
+
+/**
+ * What a device owes the other after a remote action, so both keep one order.
+ *
+ * Two players can act within one trip of the radio - a guess crossing "End
+ * round", the last slide of a race, an answer crossing "Next". Each device
+ * applies its own action first, so each sees a different ORDER, and either both
+ * orders are legal but score differently, or each device refuses the other's
+ * action. Left alone, the two phones would then disagree for the rest of the
+ * game - result included. The host's order is the order:
+ *
+ *  - `publish`: the host sends its board (with counters and random position);
+ *  - `request`: a guest asks the host for it;
+ *  - `none`: nothing crossed.
+ *
+ * `previousVersion` is the version the sender's board was at when it acted, so
+ * an accepted action made on a different board than the host's is a crossing
+ * too. Realtime games stream the host's board anyway, so only refusals count.
+ */
+export function syncReplyFor(input: {
+  readonly isHost: boolean;
+  readonly mode: GameMode;
+  readonly outcome: ActionOutcome<GameAction>;
+  /** The sender's version when it acted, or null from a peer that did not say. */
+  readonly previousVersion: number | null;
+  /** This device's version just before it applied (or refused) the action. */
+  readonly versionBefore: number;
+}): 'none' | 'publish' | 'request' {
+  const { isHost, mode, outcome, previousVersion, versionBefore } = input;
+  if (!outcome.accepted) {
+    if (outcome.reason === RejectionReason.OUT_OF_ORDER) return isHost ? 'publish' : 'request';
+    if (outcome.reason === RejectionReason.INVALID || outcome.reason === RejectionReason.GAME_OVER) {
+      return isHost ? 'publish' : 'request';
+    }
+    return 'none';
+  }
+  if (isHost && mode !== GameMode.REALTIME && previousVersion !== null && previousVersion !== versionBefore) {
+    return 'publish';
+  }
+  return 'none';
+}

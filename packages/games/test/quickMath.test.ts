@@ -89,6 +89,30 @@ describe('quick math problems', () => {
     }
   });
 
+  it('never poses the same problem twice in one match', () => {
+    // Drawn round by round, about one match in twenty repeated a problem, and
+    // a repeat is a free point for whoever remembers the answer. 7 x 8 and
+    // 8 x 7 count as the same problem; so do 12 + 30 and 30 + 12.
+    const key = (p: { left: number; right: number; op: string }) =>
+      p.op === '-' ? `${p.left}-${p.right}` : `${p.op}${Math.min(p.left, p.right)},${Math.max(p.left, p.right)}`;
+    for (let seed = 0; seed < 3000; seed++) {
+      const match = problems(seed);
+      expect(new Set(match.map(key)).size).toBe(ROUNDS);
+    }
+  });
+
+  it('agrees round by round with the whole match, whatever order rounds are asked for in', () => {
+    // A device joining from a snapshot asks for round 7 first; it must get the
+    // problem the peer that played rounds 0-6 is looking at.
+    for (let seed = 0; seed < 200; seed++) {
+      const whole = problems(seed);
+      for (let round = ROUNDS - 1; round >= 0; round--) {
+        problems(seed + 1); // a different match in between, to defeat any cache
+        expect(problemAt(seed, round)).toEqual(whole[round]);
+      }
+    }
+  });
+
   it('renders multiplication with a proper times sign', () => {
     expect(problemText({ left: 7, right: 8, op: '*', answer: 56 })).toBe('7 × 8');
     expect(problemText({ left: 7, right: 8, op: '+', answer: 15 })).toBe('7 + 8');

@@ -39,11 +39,25 @@ export interface OutboundRecord {
   rttAmbiguous: boolean;
   /** onDeliveryFailed has been called for this record. It is said once. */
   failureReported?: boolean;
+  /**
+   * Non-zero while a send of this record is queued below and not yet on the
+   * wire; the value identifies which send. See `ReliabilityCallbacks.transmit`.
+   */
+  awaitingWrite?: number;
 }
 
 export interface ReliabilityCallbacks {
-  /** Put a packet on the wire. Called for both first sends and retransmissions. */
-  readonly transmit: (record: OutboundRecord, isRetransmit: boolean) => void;
+  /**
+   * Put a packet on the wire. Called for both first sends and retransmissions.
+   *
+   * May return a promise that settles once the packet has actually been handed
+   * to the link. The retransmission timer for it then starts at that moment
+   * rather than when it was queued: on a Bluetooth link a packet can wait a
+   * second behind the ones queued ahead of it, and a timer that counts that
+   * wait as round-trip time fires while the packet has not even left, sends a
+   * duplicate into the same queue, and makes the queue longer still.
+   */
+  readonly transmit: (record: OutboundRecord, isRetransmit: boolean) => unknown;
   /** The peer confirmed receipt. */
   readonly onAcknowledged: (seq: number, rttMs: number | null) => void;
   /**
@@ -129,6 +143,9 @@ export class ReliableChannel {
   private readonly reorderBufferSize: number;
   private transmitMsPerByte: number;
   private paused = false;
+  /** Packets resent because their timer ran out. Never reset; see `retransmissions`. */
+  private timedOutResends = 0;
+  private writeTokens = 0;
 
   constructor(
     private readonly clock: Clock,
@@ -169,6 +186,8 @@ export class ReliableChannel {
    * survive a slow Bluetooth link.
    */
   private deadlineFor(record: OutboundRecord): number {
+    // Still queued below: it cannot have been lost, and its clock has not started.
+    if (record.awaitingWrite) return Infinity;
     const backoff = Math.min(this.maxRto, this.rto * 2 ** (record.attempts - 1));
     const transmit = record.payload.length * this.transmitMsPerByte;
     return record.lastSentAt + backoff + transmit;
@@ -176,6 +195,16 @@ export class ReliableChannel {
 
   get smoothedRttMs(): number | null {
     return this.srtt;
+  }
+
+  /**
+   * How many packets this channel has resent because the link lost them (or
+   * was too slow to acknowledge them, which to a sender is the same thing).
+   * Resends after a link change are not counted: those say nothing about the
+   * new link. Cumulative, so a caller compares it with its own earlier reading.
+   */
+  get retransmissions(): number {
+    return this.timedOutResends;
   }
 
   get inFlightCount(): number {
@@ -230,7 +259,7 @@ export class ReliableChannel {
       // A fresh link gets a fresh budget. Counting on from the old one meant a
       // record could arrive on a new link already one try from giving up.
       record.attempts = 1;
-      this.callbacks.transmit(record, true);
+      this.dispatch(record, true);
     }
     this.pump();
     this.scheduleTimer();
@@ -243,9 +272,33 @@ export class ReliableChannel {
       record.attempts = 1;
       record.lastSentAt = this.clock.now();
       this.unacked.set(record.seq, record);
-      this.callbacks.transmit(record, false);
+      this.dispatch(record, false);
     }
     this.scheduleTimer();
+  }
+
+  /**
+   * Hand a record to `transmit`, and if the send is queued below, hold its
+   * timer until it is really out. A send that fails starts the timer too, so a
+   * packet the link refused is retried like one it lost. Only the latest send
+   * of a record moves its clock: one superseded by a resume on a new link may
+   * settle late, or never.
+   */
+  private dispatch(record: OutboundRecord, isRetransmit: boolean): void {
+    const written = this.callbacks.transmit(record, isRetransmit);
+    if (!isThenable(written)) {
+      record.awaitingWrite = 0;
+      return;
+    }
+    const token = ++this.writeTokens;
+    record.awaitingWrite = token;
+    const settle = (): void => {
+      if (record.awaitingWrite !== token) return;
+      record.awaitingWrite = 0;
+      record.lastSentAt = this.clock.now();
+      if (this.unacked.get(record.seq) === record) this.scheduleTimer();
+    };
+    written.then(settle, settle);
   }
 
   private stopTimer(): void {
@@ -262,6 +315,9 @@ export class ReliableChannel {
     for (const record of this.unacked.values()) {
       earliestDeadline = Math.min(earliestDeadline, this.deadlineFor(record));
     }
+    // Everything outstanding is still queued below; whichever write finishes
+    // first arms the timer again.
+    if (earliestDeadline === Infinity) return;
     const delay = Math.max(1, earliestDeadline - this.clock.now());
     this.timer = this.clock.setTimeout(() => {
       this.timer = undefined;
@@ -285,7 +341,8 @@ export class ReliableChannel {
       record.lastSentAt = now;
       // Karn's algorithm: a retransmitted packet yields no usable RTT sample.
       record.rttAmbiguous = true;
-      this.callbacks.transmit(record, true);
+      this.timedOutResends++;
+      this.dispatch(record, true);
     }
 
     if (failed.length > 0) {
@@ -426,6 +483,14 @@ export class ReliableChannel {
   dispose(): void {
     this.stopTimer();
   }
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
 }
 
 /**

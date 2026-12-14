@@ -56,10 +56,12 @@
  * ---------------------------------------------------------------------------
  * Wire budget
  * ---------------------------------------------------------------------------
- * A Bluetooth packet has roughly 180 usable bytes. A full snapshot encodes to
- * about 80 with short player ids: all coordinates are sent as integer
- * thousandths (2-5 bytes each) rather than as float64s (9 bytes each), and the
- * keys are one character. An input action is 12 bytes.
+ * A Bluetooth packet has roughly 180 usable bytes. Every number in a snapshot
+ * is an integer - coordinates in thousandths - packed to the width its range
+ * needs (packed.ts): 19 bytes for the whole field, where protocol 1's CBOR
+ * arrays took 43. The two player ids are most of what is left - 94 bytes in
+ * all with 32-character peer ids, against 118 before (test/snapshotSize.test.ts).
+ * An input action is 12 bytes.
  */
 import type { CborValue } from '@airlink/core';
 import {
@@ -82,6 +84,7 @@ import {
   type PlayerId,
   type ValidationResult,
 } from '../engine.js';
+import { packInts, unpackInts, type PackedField } from './packed.js';
 
 // ---------------------------------------------------------------------------
 // Table of constants
@@ -274,6 +277,24 @@ function concede(
   };
 }
 
+/**
+ * The snapshot's numbers, in order, with the range each can take in a legal
+ * game - thousandths for the continuous ones. See packed.ts.
+ */
+const PONG_WIRE: readonly PackedField[] = [
+  { name: 'ball.x', min: -100_000, max: 1_100_000 },
+  { name: 'ball.y', min: -100_000, max: 700_000 },
+  { name: 'ball.vx', min: -1000, max: 1000 },
+  { name: 'ball.vy', min: -1000, max: 1000 },
+  { name: 'paddles[0].y', min: PADDLE_MIN_Y * 1000, max: PADDLE_MAX_Y * 1000 },
+  { name: 'paddles[1].y', min: PADDLE_MIN_Y * 1000, max: PADDLE_MAX_Y * 1000 },
+  // Both directions, the phase and the server, as one base-3/base-2 number.
+  { name: 'flags', min: 0, max: 35 },
+  // Both scores, as one base-8 number.
+  { name: 'score', min: 0, max: (WIN_SCORE + 1) * (WIN_SCORE + 1) - 1 },
+  { name: 'rallyHits', min: 0, max: RALLY_HITS_CAP },
+];
+
 // ---------------------------------------------------------------------------
 // The game
 // ---------------------------------------------------------------------------
@@ -282,7 +303,8 @@ export const pong: GameDefinition<PongState, PongAction> = {
   id: 'pong',
   // "Pong" is an Atari trademark (App Store 5.2.1); the id stays 'pong' so older builds still match.
   name: 'Paddle Rally',
-  protocolVersion: 1,
+  // 2: the snapshot's numbers travel packed (packed.ts), not as CBOR arrays.
+  protocolVersion: 2,
   mode: GameMode.REALTIME,
   minPlayers: 2,
   maxPlayers: 2,
@@ -438,12 +460,17 @@ export const pong: GameDefinition<PongState, PongAction> = {
   encodeState(state): CborValue {
     return {
       p: [...state.players],
-      b: [q(state.ball.x), q(state.ball.y), q(state.ball.vx), q(state.ball.vy)],
-      d: [q(state.paddles[0].y), q(state.paddles[1].y), state.paddles[0].dir, state.paddles[1].dir],
-      s: [state.score[0], state.score[1]],
-      f: state.phase,
-      v: state.serveBy,
-      h: state.rallyHits,
+      k: packInts(PONG_WIRE, [
+        q(state.ball.x),
+        q(state.ball.y),
+        q(state.ball.vx),
+        q(state.ball.vy),
+        q(state.paddles[0].y),
+        q(state.paddles[1].y),
+        state.paddles[0].dir + 1 + 3 * (state.paddles[1].dir + 1) + 9 * state.phase + 18 * state.serveBy,
+        state.score[0] * (WIN_SCORE + 1) + state.score[1],
+        state.rallyHits,
+      ]),
     };
   },
 
@@ -453,37 +480,24 @@ export const pong: GameDefinition<PongState, PongAction> = {
     const players = asArray(m.p, 'pong.players', 2).map((p, i) => asString(p, `pong.players[${i}]`, 64));
     if (players.length !== 2) throw new GameDecodeError('pong.players: expected exactly two');
 
-    const b = asArray(m.b, 'pong.ball', 4);
-    if (b.length !== 4) throw new GameDecodeError('pong.ball: expected 4 fields');
-    const d = asArray(m.d, 'pong.paddles', 4);
-    if (d.length !== 4) throw new GameDecodeError('pong.paddles: expected 4 fields');
-    const s = asArray(m.s, 'pong.score', 2);
-    if (s.length !== 2) throw new GameDecodeError('pong.score: expected 2 fields');
-
-    // Every bound below is the real range of a legal game, so a hostile peer
-    // cannot push a paddle off the field or fire the ball at light speed.
+    // Every bound in PONG_WIRE is the real range of a legal game, so a hostile
+    // peer cannot push a paddle off the field or fire the ball at light speed.
+    const [bx, by, bvx, bvy, y0, y1, flags, score, hits] = unpackInts(PONG_WIRE, m.k, 'pong.state') as [
+      number, number, number, number, number, number, number, number, number,
+    ];
+    const d0 = (flags % 3) - 1;
+    const d1 = (Math.floor(flags / 3) % 3) - 1;
     return {
       players,
-      phase: asInt(m.f, 'pong.phase', 0, 1) === 1 ? PongPhase.RALLY : PongPhase.SERVE,
-      serveBy: asInt(m.v, 'pong.serveBy', 0, 1) === 1 ? 1 : 0,
-      ball: {
-        x: u(asInt(b[0], 'pong.ball.x', -100_000, 1_100_000)),
-        y: u(asInt(b[1], 'pong.ball.y', -100_000, 700_000)),
-        vx: u(asInt(b[2], 'pong.ball.vx', -1000, 1000)),
-        vy: u(asInt(b[3], 'pong.ball.vy', -1000, 1000)),
-      },
+      phase: Math.floor(flags / 9) % 2 === 1 ? PongPhase.RALLY : PongPhase.SERVE,
+      serveBy: Math.floor(flags / 18) === 1 ? 1 : 0,
+      ball: { x: u(bx), y: u(by), vx: u(bvx), vy: u(bvy) },
       paddles: [
-        {
-          y: u(asInt(d[0], 'pong.paddles[0].y', PADDLE_MIN_Y * 1000, PADDLE_MAX_Y * 1000)),
-          dir: asInt(d[2], 'pong.paddles[0].dir', -1, 1) as PongDir,
-        },
-        {
-          y: u(asInt(d[1], 'pong.paddles[1].y', PADDLE_MIN_Y * 1000, PADDLE_MAX_Y * 1000)),
-          dir: asInt(d[3], 'pong.paddles[1].dir', -1, 1) as PongDir,
-        },
+        { y: u(y0), dir: (d0 === 0 ? 0 : d0) as PongDir },
+        { y: u(y1), dir: (d1 === 0 ? 0 : d1) as PongDir },
       ],
-      score: [asInt(s[0], 'pong.score[0]', 0, WIN_SCORE), asInt(s[1], 'pong.score[1]', 0, WIN_SCORE)],
-      rallyHits: asInt(m.h, 'pong.rallyHits', 0, RALLY_HITS_CAP),
+      score: [Math.floor(score / (WIN_SCORE + 1)), score % (WIN_SCORE + 1)],
+      rallyHits: hits,
     };
   },
 
@@ -546,23 +560,71 @@ export function pongView(state: PongState): PongView {
  * that crossed a point (where the ball teleports back to the centre) is not
  * interpolated at all.
  *
+ * `t` above 1 carries the motion on past `to` - the interpolator does that,
+ * briefly, when the next snapshot is late - and the result is kept on the
+ * table: the ball between the walls, each paddle inside its travel.
+ *
  * This is a RENDERING helper. Its output must never be fed back into tick().
  */
 export function lerpPongState(from: PongState, to: PongState, t: number): PongState {
   if (from.phase !== to.phase || from.score[0] !== to.score[0] || from.score[1] !== to.score[1]) return to;
-  const k = clamp(t, 0, 1);
+  const k = t > 0 ? t : 0;
   const mix = (a: number, b: number): number => r3(a + (b - a) * k);
   return {
     ...to,
     ball: {
-      x: mix(from.ball.x, to.ball.x),
-      y: mix(from.ball.y, to.ball.y),
+      x: clamp(mix(from.ball.x, to.ball.x), -BALL_R, FIELD_W + BALL_R),
+      y: clamp(mix(from.ball.y, to.ball.y), BALL_R, FIELD_H - BALL_R),
       vx: to.ball.vx,
       vy: to.ball.vy,
     },
     paddles: [
-      { y: mix(from.paddles[0].y, to.paddles[0].y), dir: to.paddles[0].dir },
-      { y: mix(from.paddles[1].y, to.paddles[1].y), dir: to.paddles[1].dir },
+      { y: clamp(mix(from.paddles[0].y, to.paddles[0].y), PADDLE_MIN_Y, PADDLE_MAX_Y), dir: to.paddles[0].dir },
+      { y: clamp(mix(from.paddles[1].y, to.paddles[1].y), PADDLE_MIN_Y, PADDLE_MAX_Y), dir: to.paddles[1].dir },
     ],
   };
+}
+
+/** A gap under this between the drawn and the host's paddle is just latency. */
+const PREDICTION_SLACK = 160;
+/** A gap over this is not latency at all - a resync, a new point: jump. */
+const PREDICTION_SNAP = 320;
+/** How quickly the drawn paddle is eased onto the host's, in ms (time constant). */
+const PREDICTION_EASE_MS = 120;
+
+/**
+ * Where a guest draws its OWN paddle this frame.
+ *
+ * The host's paddle reaches a guest a round trip and an interpolation delay
+ * late - about 200 ms - so drawn from snapshots the guest's own paddle answered
+ * a press a fifth of a second after the thumb. Instead it is moved here,
+ * locally, at the paddle's real speed from the direction the thumb is holding,
+ * and only then compared with the host's (interpolated) paddle:
+ *
+ *  - within PREDICTION_SLACK the difference is the link's lag, and is ignored
+ *    while either paddle is still moving;
+ *  - once both have stopped, or the gap is bigger than lag can explain, the
+ *    drawn paddle is eased onto the host's - the host is the truth;
+ *  - past PREDICTION_SNAP it is simply the host's.
+ *
+ * `moving` is false while the field is frozen (a serve pending, match over),
+ * because the host's paddle does not move then either.
+ *
+ * A RENDERING helper: nothing it returns is ever sent or fed back into tick().
+ */
+export function predictPaddleY(
+  drawnY: number | null,
+  host: PongPaddle,
+  dir: PongDir,
+  dtMs: number,
+  moving: boolean,
+): number {
+  let y = drawnY ?? host.y;
+  const dt = dtMs > 0 ? Math.min(dtMs, 100) : 0;
+  if (moving && dir !== 0) y = clamp(y + dir * PADDLE_SPEED * dt, PADDLE_MIN_Y, PADDLE_MAX_Y);
+  const gap = host.y - y;
+  if (Math.abs(gap) > PREDICTION_SNAP) return host.y;
+  const settled = dir === 0 && (host.dir === 0 || !moving);
+  if (settled || Math.abs(gap) > PREDICTION_SLACK) y += gap * Math.min(1, dt / PREDICTION_EASE_MS);
+  return y;
 }

@@ -62,6 +62,26 @@
  * The deal comes from the shared seed - never from `context.random` inside the
  * reducer, which would make the board depend on how many random numbers earlier
  * actions had consumed and so differ between a live session and a replayed log.
+ *
+ * ---------------------------------------------------------------------------
+ * WHAT THIS GAME CANNOT HIDE
+ * ---------------------------------------------------------------------------
+ * Said plainly, because it is a limit and not a bug to be fixed later: either
+ * player can know the whole layout from the first move. The deal is a pure
+ * function of the shared seed, and `cards` - every face, face down or not - is
+ * in the state both phones hold and in every snapshot that crosses the link.
+ * The app never draws a face-down card's face, so nobody playing it honestly
+ * sees anything, but a modified build, or anyone reading the state, could.
+ *
+ * Hiding it properly needs somebody the two players both trust to hold the
+ * deck and turn cards over on request, and AirLink has no server to be that
+ * somebody. The commit-reveal trick Fleet Hunt uses does not stretch to this:
+ * there each player hides their OWN fleet from the other, whereas here the
+ * cards belong to neither, and every flip has to reveal a face that neither
+ * device may know in advance. A mental-poker protocol could do it, at the cost
+ * of a round trip per flip and far more code than a party game deserves. So
+ * Memory Duel is a game for people playing in good faith, and is listed here
+ * so nobody mistakes the shared deal for a secret one.
  */
 import type { CborValue } from '@airlink/core';
 import {

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { encodeCbor, decodeCbor, toHex, type CborValue } from '@airlink/core';
 import {
   AIR_HOCKEY,
+  aimTarget,
   airHockey,
   airHockeyView,
   lerpAirHockey,
+  predictMallet,
   type AirHockeyState,
   type MalletState,
   type PuckState,
@@ -436,6 +438,14 @@ describe('air hockey encoding', () => {
 
   it('rejects malformed states from a hostile peer', () => {
     const good = airHockey.encodeState(initial()) as Record<string, CborValue>;
+    const k = good.k as Uint8Array;
+    expect(k.length).toBe(41);
+    /** The packed numbers with some bytes overwritten. Offsets follow AIR_HOCKEY_WIRE. */
+    const poke = (at: number, ...bytes: number[]): Record<string, CborValue> => {
+      const copy = new Uint8Array(k);
+      bytes.forEach((byte, i) => (copy[at + i] = byte));
+      return { ...good, k: copy };
+    };
     const junk: CborValue[] = [
       null,
       'state',
@@ -443,17 +453,16 @@ describe('air hockey encoding', () => {
       {},
       { ...good, n: ['a'] },
       { ...good, n: ['a', 5] },
-      { ...good, m: [0, 0, 0, 0] },
-      { ...good, m: [0, 0, 0, 0, 0, 0, 0, 9_999_999_999] },
-      { ...good, m: [0, 0, 0, 0, 0, 0, 0, 'x'] },
-      { ...good, k: [0, 0, 0] },
-      { ...good, k: [0, 0, 0, 900_000] },
-      { ...good, s: [0] },
-      { ...good, s: [0, 99] },
-      { ...good, w: 5 },
-      { ...good, v: -1 },
-      // A peer claiming a win it has not earned.
-      { ...good, w: 1 },
+      { ...good, k: [0, 0, 0, 0] },
+      { ...good, k: k.slice(0, 40) },
+      { ...good, k: 'x' },
+      poke(21, 0xff, 0xff, 0xff), // a mallet off any table
+      poke(30, 0xff, 0xff, 0xff), // a puck faster than the cap
+      poke(36, 200), // scores past the end of the match
+      // A peer claiming a win it has not earned: 0-0, won by seat 1.
+      poke(36, 2),
+      // The protocol-1 map, from a build that did not pack its numbers.
+      { n: good.n, m: [0, 0, 0, 0, 0, 0, 0, 0], k: [0, 0, 0, 0], s: [0, 0], w: -1, v: 0 },
     ];
     for (const value of junk) {
       expect(() => airHockey.decodeState(value)).toThrow();
@@ -617,7 +626,11 @@ describe('air hockey rendering helpers', () => {
     expect(mid.puck.y).toBe(300);
     expect(mid.mallets[0].x).toBe(350);
     expect(lerpAirHockey(from, to, -1).puck.x).toBe(100);
-    expect(lerpAirHockey(from, to, 2).puck.x).toBe(200);
+    // Past 1 it carries the motion on - the interpolator's brief extrapolation
+    // when a snapshot is late - but never off the table.
+    expect(lerpAirHockey(from, to, 2).puck.x).toBe(300);
+    expect(lerpAirHockey(from, to, 20).puck.x).toBe(AIR_HOCKEY.WIDTH - AIR_HOCKEY.PUCK_RADIUS);
+    expect(lerpAirHockey(from, to, 20).mallets[0].x).toBe(AIR_HOCKEY.WIDTH - AIR_HOCKEY.MALLET_RADIUS);
 
     const scored: AirHockeyState = { ...to, scores: [1, 0] };
     expect(lerpAirHockey(from, scored, 0.5)).toEqual(scored);
@@ -725,5 +738,58 @@ describe('serve timing between host and guest (#6)', () => {
     host.tick(1000);
     expect(guest.applySnapshotEnvelope(host.snapshotEnvelope())).toBe(true);
     expect(guest.applySnapshotEnvelope(host.snapshotEnvelope())).toBe(true);
+  });
+});
+
+describe("a guest's own mallet", () => {
+  const FRAME = 1000 / 60;
+
+  it('walks toward the finger at once, exactly as fast as tick walks it', () => {
+    const home = { x: 300, y: 150 };
+    let drawn: { x: number; y: number } | null = null;
+    for (let i = 0; i < 5; i++) drawn = predictMallet(drawn, home, { x: 300, y: 400 }, 1, FRAME, false);
+    // Five steps of MALLET_STEP straight toward the finger, while the host's
+    // mallet has not moved at all yet.
+    expect(drawn?.x).toBeCloseTo(300, 6);
+    expect(drawn?.y).toBeCloseTo(150 + 5 * AIR_HOCKEY.MALLET_STEP, 6);
+  });
+
+  it('stops where tick stops it: at the edge of its own half', () => {
+    let drawn: { x: number; y: number } | null = { x: 300, y: 400 };
+    for (let i = 0; i < 30; i++) drawn = predictMallet(drawn, { x: 300, y: 420 }, { x: 300, y: 900 }, 1, FRAME, false);
+    expect(drawn?.y).toBeCloseTo(AIR_HOCKEY.CENTER_Y - AIR_HOCKEY.MALLET_RADIUS, 6);
+  });
+
+  it('holds still through a face-off', () => {
+    expect(predictMallet({ x: 300, y: 850 }, { x: 300, y: 850 }, { x: 100, y: 700 }, 0, FRAME, true)).toEqual({
+      x: 300,
+      y: 850,
+    });
+  });
+
+  it('goes home with the host after a goal, and jumps for a gap far past lag', () => {
+    let drawn: { x: number; y: number } | null = { x: 260, y: 820 };
+    for (let i = 0; i < 60; i++) drawn = predictMallet(drawn, { x: 300, y: 850 }, null, 0, FRAME, true);
+    expect(drawn?.x).toBeCloseTo(300, 1);
+    expect(drawn?.y).toBeCloseTo(850, 1);
+    expect(predictMallet({ x: 50, y: 560 }, { x: 550, y: 950 }, { x: 50, y: 560 }, 0, FRAME, false)).toEqual({
+      x: 550,
+      y: 950,
+    });
+  });
+
+  it('agrees with the reducer about where an aim sends a mallet', () => {
+    for (const [x, y] of [[-40, 2000], [300, 300], [700, 520], [12, 499]] as const) {
+      const s = airHockey.applyAction(initial(), { type: 'aim', player: 'a', seq: 0, payload: { x, y } }, ctx());
+      expect({ x: s.mallets[0].tx, y: s.mallets[0].ty }).toEqual(aimTarget(0, x, y));
+    }
+  });
+});
+
+describe('a long match', () => {
+  it('still encodes the serve time after seventeen minutes of play', () => {
+    const state = airHockey.createInitialState({ players: ['a', 'b'], seed: 1, options: {} });
+    const late = { ...state, serveAt: 20 * 60_000 };
+    expect(airHockey.decodeState(airHockey.encodeState(late))).toEqual(late);
   });
 });

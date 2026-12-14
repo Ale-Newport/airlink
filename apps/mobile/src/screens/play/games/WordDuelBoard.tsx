@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, type GestureResponderEvent } from 'react-native';
+import { ScrollView, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { Button, Label, haptic, useTheme } from '../../../ui/index.js';
-import { BoardSurface, Hint, PlayerBar } from '../boardKit.js';
+import { BoardSurface, Hint, MIN_TARGET, PlayerBar, useBoardCap } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import {
@@ -27,12 +27,30 @@ import {
  * reducer checks, imported from the game rather than re-derived here, so the
  * trace can never draw a word the rules would refuse.
  *
+ * The hit test reads `locationX`, which React Native measures from the view
+ * the touch actually landed on - and that used to be whichever letter tile was
+ * under the finger, not the grid. So every position came out relative to a
+ * tile, always inside the first cell, and a drag across the board traced one
+ * letter or none. The tiles are therefore `pointerEvents="none"`: the grid is
+ * the only thing a touch can land on, and its coordinates are the ones the
+ * pitch is measured in.
+ *
+ * THE COLUMN FITS THE BOX. The grid is sized from the height left once every
+ * other row has been counted, and the list of words found is a fixed-height
+ * window that scrolls, so a long list cannot push "I'm done" off the bottom of
+ * a small phone. The list scrolls on its own, below the grid, so it never
+ * competes with a trace for the touch.
+ *
  * A word already found is left visibly on the board's list rather than hidden,
  * because the interesting information at the end of a round is which words were
  * shared and therefore cancelled.
  */
 
 const MAX_BOARD = 340;
+/** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
+const BOARD_TEXT_SCALE = 1.35;
+/** Rows of found words shown at once. More scroll. */
+const WORD_ROWS = 2;
 
 interface Feedback {
   readonly text: string;
@@ -51,10 +69,40 @@ export function WordDuelBoard({
   live,
   disabledReason,
   width,
+  height,
 }: GameRendererProps<WordDuelState>): React.JSX.Element {
   const theme = useTheme();
+  const textScale = Math.min(BOARD_TEXT_SCALE, Math.max(1, useWindowDimensions().fontScale));
+  const type = theme.typography;
 
-  const board = Math.min(width, MAX_BOARD);
+  /*
+   * Every row that is not the grid, added up from the type that draws it, at
+   * the size the system text setting will actually draw it. The grid gets the
+   * rest. It used to get the width and nothing else, which on a 375 x 667 phone
+   * left "I'm done" below the bottom of the screen with no way to reach it.
+   */
+  const chipH = theme.spacing.xs * 2 + type.footnote.lineHeight * textScale;
+  const wordsH = chipH * WORD_ROWS + theme.spacing.sm * (WORD_ROWS - 1);
+  const buttonH = theme.spacing.md * 2 + 4 + type.headline.lineHeight * textScale;
+  const chrome =
+    theme.spacing.sm * 2 +
+    (type.footnote.lineHeight + type.caption.lineHeight) * textScale + // player bar
+    theme.spacing.md * 2 +
+    type.title2.lineHeight * textScale + // the word being traced
+    theme.spacing.md +
+    type.footnote.lineHeight * textScale + // hint
+    theme.spacing.md +
+    type.caption.lineHeight * textScale + // "Your words"
+    theme.spacing.sm +
+    wordsH +
+    theme.spacing.md +
+    buttonH +
+    theme.spacing.xs +
+    type.footnote.lineHeight * textScale; // the reason under a disabled button
+  const cap = useBoardCap(MAX_BOARD, height, chrome);
+  // Never below four touch targets across: a grid too small to trace is worse
+  // than one that leaves the scene a few points short.
+  const board = Math.max(MIN_TARGET * WORD_GRID_SIZE + theme.spacing.sm * 2, Math.min(width, cap, height - chrome));
   const inner = board - theme.spacing.sm * 2;
   const pitch = inner / WORD_GRID_SIZE;
 
@@ -65,6 +113,7 @@ export function WordDuelBoard({
   const pathRef = useRef<readonly number[]>([]);
 
   const iAmDone = state.finishedBy.includes(local);
+  const roundOver = state.finishedBy.length >= state.players.length;
   const canPlay = live && !iAmDone;
 
   // A refusal that never leaves reads as a permanent state rather than an
@@ -80,11 +129,28 @@ export function WordDuelBoard({
     () => state.submissions.filter((s) => s.player === local),
     [state.submissions, local],
   );
-  const sharedWords = useMemo(() => {
-    const byWord = new Map<string, number>();
-    for (const s of state.submissions) byWord.set(s.word, (byWord.get(s.word) ?? 0) + 1);
-    return byWord;
-  }, [state.submissions]);
+  /*
+   * Which of MY words cancel, by the reducer's rule rather than a simpler one.
+   * Only words found while both players were still hunting can cancel (see
+   * `openUntil` in the rules), so a word the late finisher found afterwards
+   * still scores for them - and still scores for the early finisher who had it
+   * first. Counting every submission, as this used to, faded such a word as
+   * "Both found it" while the score beside it said otherwise.
+   */
+  const cancelled = useMemo(() => {
+    const boundary = state.openUntil < 0 ? state.submissions.length : state.openUntil;
+    const holders = new Map<string, Set<string>>();
+    state.submissions.slice(0, boundary).forEach((s) => {
+      const set = holders.get(s.word) ?? new Set<string>();
+      set.add(s.player);
+      holders.set(s.word, set);
+    });
+    const out = new Set<string>();
+    state.submissions.slice(0, boundary).forEach((s) => {
+      if (s.player === local && (holders.get(s.word)?.size ?? 0) >= state.players.length) out.add(s.word);
+    });
+    return out;
+  }, [local, state.openUntil, state.players.length, state.submissions]);
 
   const cellAt = useCallback(
     (event: GestureResponderEvent): number | null => {
@@ -192,6 +258,8 @@ export function WordDuelBoard({
             return (
               <View
                 key={index}
+                // The grid takes every touch itself; see "THE TRACE" above.
+                pointerEvents="none"
                 // The grid is one control, not sixteen: a screen reader cannot
                 // trace a path, so each letter is read as text and the words
                 // found are the part that is navigable.
@@ -224,21 +292,34 @@ export function WordDuelBoard({
         </View>
       </BoardSurface>
 
-      <Hint text={iAmDone ? playText.wordDuel.waitingOther : playText.wordDuel.hint} />
+      {/* Once both have finished nobody is being waited for any more, and
+          "waiting for your friend" under a finished round is a small lie. */}
+      <Hint
+        text={
+          roundOver
+            ? disabledReason ?? playText.room.gameFinished
+            : iAmDone
+            ? playText.wordDuel.waitingOther
+            : playText.wordDuel.hint
+        }
+      />
 
-      <View style={{ height: theme.spacing.lg }} />
+      <View style={{ height: theme.spacing.md }} />
 
-      <Label variant="caption" tone="tertiary">
+      <Label variant="caption" tone="tertiary" style={{ width: board, alignSelf: 'center' }}>
         {playText.wordDuel.yourWords.toUpperCase()}
       </Label>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm, marginTop: theme.spacing.sm }}>
+      <ScrollView
+        style={{ height: wordsH, width: board, alignSelf: 'center', marginTop: theme.spacing.sm }}
+        contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}
+      >
         {mine.length === 0 ? (
           <Label variant="footnote" tone="tertiary">
             {playText.wordDuel.nothingYet}
           </Label>
         ) : (
           mine.map((submission) => {
-            const shared = (sharedWords.get(submission.word) ?? 1) > 1;
+            const shared = cancelled.has(submission.word);
             return (
               <View
                 key={submission.word}
@@ -261,9 +342,9 @@ export function WordDuelBoard({
             );
           })
         )}
-      </View>
+      </ScrollView>
 
-      <View style={{ height: theme.spacing.lg }} />
+      <View style={{ height: theme.spacing.md }} />
 
       {iAmDone ? null : (
         <Button
@@ -272,6 +353,7 @@ export function WordDuelBoard({
           onPress={() => dispatch('finish', null)}
           disabled={!live}
           disabledReason={disabledReason ?? undefined}
+          style={{ width: board, alignSelf: 'center' }}
         />
       )}
     </View>
