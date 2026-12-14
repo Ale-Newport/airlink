@@ -8,4 +8,4 @@ import pkg from '../package.json';
  * build that does not exist.
  */
 export const APP_VERSION: string = (pkg as { version?: string }).version ?? '1.0.0';
-export const APP_BUILD = '11';
+export const APP_BUILD = '12';
