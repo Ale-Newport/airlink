@@ -51,7 +51,10 @@ export function GameInviteHost(): React.JSX.Element | null {
   /**
    * A rematch accepted inside the room is already open, so its invitation is
    * spent even though this centre never saw the answer. Anything whose row has
-   * moved past "invited" is therefore forgotten rather than offered again.
+   * moved past "invited" is therefore forgotten rather than offered again -
+   * except a resume, whose row was 'active' before it was ever asked. Forgetting
+   * those threw away every "pick it back up" the moment it arrived, and the
+   * friend who resumed sat alone at "Your turn".
    */
   useEffect(() => {
     if (!invite || !client || !centre) return;
@@ -61,6 +64,7 @@ export function GameInviteHost(): React.JSX.Element | null {
     } catch {
       state = null;
     }
+    if (state === 'active' && invite.resuming) return;
     if (state !== null && state !== 'invited') centre.forget(invite.inviteId);
   }, [client, invite, centre]);
 
@@ -120,7 +124,9 @@ export function GameInviteHost(): React.JSX.Element | null {
           <Avatar name={invite.peerName} peerId={invite.peerId} size={44} />
           <View style={{ flex: 1 }}>
             <Label variant="title2" numberOfLines={2}>
-              {strings.play.invitedYou(invite.peerName, invite.gameName)}
+              {invite.resuming
+                ? strings.play.resumeAsk(invite.peerName, invite.gameName)
+                : strings.play.invitedYou(invite.peerName, invite.gameName)}
             </Label>
           </View>
         </Row>

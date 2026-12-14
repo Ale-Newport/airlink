@@ -46,6 +46,8 @@ import {
  * shared and therefore cancelled.
  */
 
+/** How near a tile's middle a moving finger must be to add it, in tiles. */
+const TRACE_RADIUS = 0.4;
 const MAX_BOARD = 340;
 /** How far the room lets Dynamic Type grow a board's text. GameShell's BOARD_TEXT_SCALE. */
 const BOARD_TEXT_SCALE = 1.35;
@@ -81,6 +83,10 @@ export function WordDuelBoard({
    * rest. It used to get the width and nothing else, which on a 375 x 667 phone
    * left "I'm done" below the bottom of the screen with no way to reach it.
    */
+  const iAmDone = state.finishedBy.includes(local);
+  const roundOver = state.finishedBy.length >= state.players.length;
+  const canPlay = live && !iAmDone;
+
   const chipH = theme.spacing.xs * 2 + type.footnote.lineHeight * textScale;
   const wordsH = chipH * WORD_ROWS + theme.spacing.sm * (WORD_ROWS - 1);
   const buttonH = theme.spacing.md * 2 + 4 + type.headline.lineHeight * textScale;
@@ -96,13 +102,15 @@ export function WordDuelBoard({
     theme.spacing.sm +
     wordsH +
     theme.spacing.md +
-    buttonH +
-    theme.spacing.xs +
-    type.footnote.lineHeight * textScale; // the reason under a disabled button
+    // "I'm done" and the reason under it, gone once I have finished.
+    (iAmDone ? 0 : buttonH + theme.spacing.xs + type.footnote.lineHeight * textScale);
   const cap = useBoardCap(MAX_BOARD, height, chrome);
-  // Never below four touch targets across: a grid too small to trace is worse
-  // than one that leaves the scene a few points short.
-  const board = Math.max(MIN_TARGET * WORD_GRID_SIZE + theme.spacing.sm * 2, Math.min(width, cap, height - chrome));
+  // Never below four touch targets across while it can be traced: a grid too
+  // small to trace is worse than one that leaves the scene a few points short.
+  // Once nobody can trace it that floor only pushes the column past its box -
+  // on a 375 x 667 phone with the result card up, the score ran into the header.
+  const floor = canPlay ? MIN_TARGET * WORD_GRID_SIZE + theme.spacing.sm * 2 : 0;
+  const board = Math.max(floor, Math.min(width, cap, height - chrome));
   const inner = board - theme.spacing.sm * 2;
   const pitch = inner / WORD_GRID_SIZE;
 
@@ -112,9 +120,6 @@ export function WordDuelBoard({
   // React re-renders and must not read a stale closure.
   const pathRef = useRef<readonly number[]>([]);
 
-  const iAmDone = state.finishedBy.includes(local);
-  const roundOver = state.finishedBy.length >= state.players.length;
-  const canPlay = live && !iAmDone;
 
   // A refusal that never leaves reads as a permanent state rather than an
   // answer to what was just traced.
@@ -152,12 +157,23 @@ export function WordDuelBoard({
     return out;
   }, [local, state.openUntil, state.players.length, state.submissions]);
 
+  // `strict` is for a finger already moving. A diagonal drag crosses the
+  // point where four letters meet, and a finger is never exactly on the
+  // diagonal, so the plain grid square under it there is as likely to be one of
+  // the two letters beside the path as the one it is heading for - which then
+  // joins the word, because it touches the last letter. So while moving, a
+  // letter only joins once the finger is well inside it, near its middle.
   const cellAt = useCallback(
-    (event: GestureResponderEvent): number | null => {
+    (event: GestureResponderEvent, strict: boolean): number | null => {
       const { locationX, locationY } = event.nativeEvent;
       const col = Math.floor(locationX / pitch);
       const row = Math.floor(locationY / pitch);
       if (col < 0 || row < 0 || col >= WORD_GRID_SIZE || row >= WORD_GRID_SIZE) return null;
+      if (strict) {
+        const dx = locationX / pitch - col - 0.5;
+        const dy = locationY / pitch - row - 0.5;
+        if (Math.hypot(dx, dy) > TRACE_RADIUS) return null;
+      }
       return row * WORD_GRID_SIZE + col;
     },
     [pitch],
@@ -216,7 +232,9 @@ export function WordDuelBoard({
 
   return (
     <View>
-      <PlayerBar width={board}
+      {/* As wide as the grid can get, not as the grid is: squeezed by the result
+          card, a bar the grid's width cut "Finished" to "Finis...". */}
+      <PlayerBar width={Math.min(width, Math.max(board, MAX_BOARD))}
         players={players}
         local={local}
         turn={null}
@@ -241,8 +259,8 @@ export function WordDuelBoard({
           style={{ width: inner, height: inner, flexDirection: 'row', flexWrap: 'wrap' }}
           onStartShouldSetResponder={() => canPlay}
           onMoveShouldSetResponder={() => canPlay}
-          onResponderGrant={(event) => extend(cellAt(event))}
-          onResponderMove={(event) => extend(cellAt(event))}
+          onResponderGrant={(event) => extend(cellAt(event, false))}
+          onResponderMove={(event) => extend(cellAt(event, true))}
           onResponderRelease={finishTrace}
           // A TERMINATED gesture is not a finished one. It used to run the same
           // handler as a lift, so a trace interrupted by the page scrolling

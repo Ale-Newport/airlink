@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, View, type GestureResponderEvent } from 'react-native';
 import { Button, Label, haptic, useTheme } from '../../../ui/index.js';
-import { Hint, PlayerBar } from '../boardKit.js';
+import { ButtonSlot, Hint, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import {
@@ -57,7 +57,8 @@ import {
 function clock(): number {
   // Typed by hand: the app's lib settings carry no DOM, and React Native
   // provides `performance.now()` as a global regardless.
-  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+  const perf = (globalThis as { performance?: { now?: () => number } })
+    .performance;
   return typeof perf?.now === 'function' ? perf.now() : Date.now();
 }
 
@@ -107,8 +108,14 @@ export function ReactionBoard({
   const seat = players.indexOf(local);
   const phase = reactionPhase(state);
   // Shorter on a small phone, and under the result card at the end of a match.
-  const chrome = phase === ReactionPhase.ARMING ? CHROME_HEIGHT : CHROME_NO_BUTTON;
-  const panelHeight = Math.max(MIN_PANEL_HEIGHT, Math.min(PANEL_HEIGHT, height - chrome));
+  // The same while red or green as while arming: the Ready button's slot is
+  // kept (see below), so the target neither grows nor moves as the round starts.
+  const chrome =
+    phase === ReactionPhase.OVER ? CHROME_NO_BUTTON : CHROME_HEIGHT;
+  const panelHeight = Math.max(
+    MIN_PANEL_HEIGHT,
+    Math.min(PANEL_HEIGHT, height - chrome),
+  );
   const armed = state.greenAtMs > 0;
 
   /** When THIS device saw the round arm, on `clock()`. The origin of every time it reports. */
@@ -168,18 +175,23 @@ export function ReactionBoard({
         local={local}
         turn={null}
         nameFor={nameFor}
-        scoreFor={(player) => state.wins[players.indexOf(player)] ?? 0}
-        captionFor={(player) => {
+        scoreFor={player => state.wins[players.indexOf(player)] ?? 0}
+        captionFor={player => {
           const index = players.indexOf(player);
           const best = state.best[index] ?? NO_TIME;
-          return best === NO_TIME ? null : `${playText.reaction.best} ${playText.reaction.yourTime(best)}`;
+          return best === NO_TIME
+            ? null
+            : `${playText.reaction.best} ${playText.reaction.yourTime(best)}`;
         }}
       />
 
       <View style={{ height: theme.spacing.md }} />
 
       <Label variant="footnote" tone="tertiary" align="center">
-        {playText.reaction.round(Math.min(state.round + 1, ROUNDS_TO_PLAY), ROUNDS_TO_PLAY)}
+        {playText.reaction.round(
+          Math.min(state.round + 1, ROUNDS_TO_PLAY),
+          ROUNDS_TO_PLAY,
+        )}
       </Label>
 
       <View style={{ height: theme.spacing.md }} />
@@ -189,48 +201,74 @@ export function ReactionBoard({
           the app - directly above a card that says the game is over, and hand
           the user a target that cannot be tapped. */}
       {phase === ReactionPhase.OVER ? (
-        <Panel tone="idle" label={playText.room.gameOver} height={panelHeight} />
+        <Panel
+          tone="idle"
+          label={playText.room.gameOver}
+          height={panelHeight}
+        />
       ) : phase === ReactionPhase.ARMING ? (
         <View style={{ gap: theme.spacing.md }}>
-          <Panel tone="idle" label={playText.reaction.holdOn} height={panelHeight} />
-          {iAmReady ? (
-            <Hint text={playText.reaction.waitingOthers} />
-          ) : (
-            <Button
-              title={playText.reaction.ready}
-              onPress={() => dispatch('ready', null)}
-              disabled={!live}
-              disabledReason={disabledReason ?? undefined}
-            />
-          )}
+          <Panel
+            tone="idle"
+            label={playText.reaction.holdOn}
+            height={panelHeight}
+          />
+          <ButtonSlot>
+            {iAmReady ? (
+              <Hint text={playText.reaction.waitingOthers} />
+            ) : (
+              <Button
+                title={playText.reaction.ready}
+                onPress={() => dispatch('ready', null)}
+                disabled={!live}
+                disabledReason={disabledReason ?? undefined}
+              />
+            )}
+          </ButtonSlot>
         </View>
       ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={playText.reaction.tapTarget}
-          accessibilityHint={green ? playText.reaction.tapNow : playText.reaction.holdOn}
-          accessibilityState={{ disabled: waiting || !live }}
-          disabled={waiting || !live}
-          // On contact, not on release: see the note at the top.
-          onPressIn={tap}
-          // VoiceOver and TalkBack activate rather than touch, and an activation
-          // never reaches `onPressIn`: without this the target was dead to them.
-          accessibilityActions={[{ name: 'activate' }]}
-          onAccessibilityAction={(event) => {
-            if (event.nativeEvent.actionName === 'activate') tap();
-          }}
-        >
-          <Panel
-            height={panelHeight}
-            tone={waiting ? 'idle' : green ? 'go' : 'wait'}
-            label={waiting ? playText.reaction.reported : green ? playText.reaction.tapNow : playText.reaction.holdOn}
-          />
-        </Pressable>
+        <View style={{ gap: theme.spacing.md }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={playText.reaction.tapTarget}
+            accessibilityHint={
+              green ? playText.reaction.tapNow : playText.reaction.holdOn
+            }
+            accessibilityState={{ disabled: waiting || !live }}
+            disabled={waiting || !live}
+            // On contact, not on release: see the note at the top.
+            onPressIn={tap}
+            // VoiceOver and TalkBack activate rather than touch, and an activation
+            // never reaches `onPressIn`: without this the target was dead to them.
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={event => {
+              if (event.nativeEvent.actionName === 'activate') tap();
+            }}
+          >
+            <Panel
+              height={panelHeight}
+              tone={waiting ? 'idle' : green ? 'go' : 'wait'}
+              label={
+                waiting
+                  ? playText.reaction.reported
+                  : green
+                  ? playText.reaction.tapNow
+                  : playText.reaction.holdOn
+              }
+            />
+          </Pressable>
+          <ButtonSlot />
+        </View>
       )}
 
       <View style={{ height: theme.spacing.lg }} />
 
-      <RoundResult state={state} players={players} local={local} nameFor={nameFor} />
+      <RoundResult
+        state={state}
+        players={players}
+        local={local}
+        nameFor={nameFor}
+      />
     </View>
   );
 }
@@ -255,9 +293,14 @@ function Panel({
 }): React.JSX.Element {
   const theme = useTheme();
   const background =
-    tone === 'go' ? theme.colors.connected : tone === 'wait' ? theme.colors.danger : theme.colors.surfaceElevated;
+    tone === 'go'
+      ? theme.colors.connected
+      : tone === 'wait'
+      ? theme.colors.danger
+      : theme.colors.surfaceElevated;
   return (
     <View
+      testID="reaction-panel"
       style={{
         height,
         borderRadius: theme.radius.xl,
@@ -295,14 +338,26 @@ function RoundResult({
           ? playText.reaction.roundToNobody
           : nameOf(players[state.lastWinner] ?? '', local, nameFor)}
       </Label>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: theme.spacing.lg }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'center',
+          gap: theme.spacing.lg,
+        }}
+      >
         {players.map((player, index) => {
           const time = state.lastReactions[index] ?? NO_TIME;
+          // No time means a false start - except for the one who took the
+          // round: they won it on the other's false start without tapping.
+          const shown =
+            time !== NO_TIME
+              ? playText.reaction.yourTime(time)
+              : index === state.lastWinner
+              ? playText.reaction.noTime
+              : playText.reaction.falseStart;
           return (
             <Label key={player} variant="caption" tone="tertiary">
-              {`${nameOf(player, local, nameFor)} ${
-                time === NO_TIME ? playText.reaction.falseStart : playText.reaction.yourTime(time)
-              }`}
+              {`${nameOf(player, local, nameFor)} ${shown}`}
             </Label>
           );
         })}
@@ -311,6 +366,10 @@ function RoundResult({
   );
 }
 
-function nameOf(player: string, local: string, nameFor: (player: string) => string): string {
+function nameOf(
+  player: string,
+  local: string,
+  nameFor: (player: string) => string,
+): string {
   return player === local ? playText.room.you : nameFor(player);
 }

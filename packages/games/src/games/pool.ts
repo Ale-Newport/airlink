@@ -599,9 +599,10 @@ function resolveShot(state: PoolState): PoolState {
   } else if (ballGroup(state.firstHit) !== myGroup) {
     foul = true; // hit the wrong group first
   }
-  // Potting nothing is a foul. The break is exempt: scattering the rack without
-  // dropping a ball simply passes the table on.
-  if (dropped.length === 0 && !isBreak) foul = true;
+  // A legal contact that pots nothing is a miss, not a foul: the table passes
+  // on and the cue ball stays where it stopped. Calling it a foul sent the cue
+  // ball back to the head spot after every missed shot, so position play -
+  // half of the game - was impossible.
 
   const cleared: Omit<PoolState, 'turnIndex' | 'groups' | 'ballInHand' | 'winner' | 'ending' | 'balls'> = {
     players: state.players,
@@ -817,7 +818,7 @@ function normaliseAngle(angle: number): number {
 export const pool: GameDefinition<PoolState, PoolAction> = {
   id: 'pool',
   name: '8-Ball',
-  protocolVersion: 1,
+  protocolVersion: 2, // 2: a missed shot passes the table on instead of fouling
   mode: GameMode.REALTIME,
   minPlayers: 2,
   maxPlayers: 2,

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Button, Label, useTheme } from '../../../ui/index.js';
-import { Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
+import { ButtonSlot, Hint, MIN_TARGET, PlayerBar } from '../boardKit.js';
 import { playText } from '../strings.js';
 import type { GameRendererProps } from '../contract.js';
 import {
@@ -90,7 +90,10 @@ export function TriviaBoard({
 
   const answer = (choice: number): void => {
     if (closed) return;
-    const elapsedMs = Math.min(MAX_ANSWER_MS, Math.max(0, Math.round(Date.now() - shownAt.current)));
+    const elapsedMs = Math.min(
+      MAX_ANSWER_MS,
+      Math.max(0, Math.round(Date.now() - shownAt.current)),
+    );
     dispatch('answer', { choice, elapsedMs });
   };
 
@@ -106,17 +109,26 @@ export function TriviaBoard({
         local={local}
         turn={null}
         nameFor={nameFor}
-        scoreFor={(player) => state.scores[players.indexOf(player)] ?? 0}
+        scoreFor={player => state.scores[players.indexOf(player)] ?? 0}
       />
 
       <View style={{ height: theme.spacing.lg }} />
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
         <Label variant="caption" tone="tertiary">
           {playText.trivia.question(state.position + 1, state.total)}
         </Label>
         {state.revealed ? null : (
-          <Label variant="caption" tone={remainingMs < URGENT_MS ? 'accent' : 'tertiary'}>
+          <Label
+            variant="caption"
+            tone={remainingMs < URGENT_MS ? 'accent' : 'tertiary'}
+          >
             {playText.trivia.secondsLeft(Math.ceil(remainingMs / 1000))}
           </Label>
         )}
@@ -137,10 +149,14 @@ export function TriviaBoard({
       >
         <View
           style={{
-            width: `${state.revealed ? 100 : (remainingMs / QUESTION_WINDOW_MS) * 100}%`,
+            width: `${
+              state.revealed ? 100 : (remainingMs / QUESTION_WINDOW_MS) * 100
+            }%`,
             height: 3,
             backgroundColor:
-              remainingMs < URGENT_MS && !state.revealed ? theme.colors.warning : theme.colors.accent,
+              remainingMs < URGENT_MS && !state.revealed
+                ? theme.colors.warning
+                : theme.colors.accent,
           }}
         />
       </View>
@@ -193,7 +209,9 @@ export function TriviaBoard({
                     : chosen
                     ? theme.colors.accent
                     : theme.colors.separator,
-                  backgroundColor: chosen ? theme.colors.accentMuted : theme.colors.surface,
+                  backgroundColor: chosen
+                    ? theme.colors.accentMuted
+                    : theme.colors.surface,
                   opacity: answered && !chosen && correct === null ? 0.6 : 1,
                 },
                 pressed ? { opacity: 0.7 } : null,
@@ -212,29 +230,35 @@ export function TriviaBoard({
       {/* The last question resolves straight into a finished game: there is
           no next question, so the host is not offered a dead "Next question"
           and the guest is not told the host is running anything. */}
-      {state.finished ? null : state.revealed ? (
-        isHost ? (
-          <Button
-            title={playText.trivia.nextQuestion}
-            onPress={() => dispatch('next', {})}
-            disabled={!live}
-            disabledReason={disabledReason ?? undefined}
-          />
-        ) : (
-          <Hint text={playText.trivia.hostAdvances} />
-        )
-      ) : answered ? (
-        <Hint text={playText.trivia.answered} />
-      ) : expired && isHost ? (
-        <Button
-          title={playText.trivia.closeQuestion}
-          onPress={() => dispatch('next', {})}
-          disabled={!live}
-          disabledReason={disabledReason ?? undefined}
-        />
-      ) : expired ? (
-        <Hint text={playText.trivia.timeUp} />
-      ) : null}
+      {/* One row, always a button tall: the Next button arriving with the
+          reveal used to lift the whole centred board by half a button. */}
+      {state.finished ? null : (
+        <ButtonSlot>
+          {state.revealed ? (
+            isHost ? (
+              <Button
+                title={playText.trivia.nextQuestion}
+                onPress={() => dispatch('next', {})}
+                disabled={!live}
+                disabledReason={disabledReason ?? undefined}
+              />
+            ) : (
+              <Hint text={playText.trivia.hostAdvances} />
+            )
+          ) : answered ? (
+            <Hint text={playText.trivia.answered} />
+          ) : expired && isHost ? (
+            <Button
+              title={playText.trivia.closeQuestion}
+              onPress={() => dispatch('next', {})}
+              disabled={!live}
+              disabledReason={disabledReason ?? undefined}
+            />
+          ) : expired ? (
+            <Hint text={playText.trivia.timeUp} />
+          ) : null}
+        </ButtonSlot>
+      )}
     </ScrollView>
   );
 }

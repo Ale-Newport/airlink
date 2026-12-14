@@ -405,6 +405,58 @@ export function fleetIsSunk(shots: readonly Shot[]): boolean {
   return sunkCount(shots) >= FLEET.length;
 }
 
+/**
+ * Every square of every ship these shots have sunk, so a board can show the
+ * whole wreck rather than only the square that finished it.
+ *
+ * With the fleet's layout (`cell -> index into FLEET`: your own waters, or
+ * theirs once revealed) that is exact. Without it - their waters mid-game -
+ * a report names only the ship and the square that sank it, so the wreck is
+ * worked out from the hits: the line of `length` earlier hits through that
+ * square, not already part of another wreck. Should more than one line fit,
+ * only the sinking square is claimed - a guess drawn as fact would tell the
+ * shooter which neighbouring hit still belongs to a live ship.
+ */
+export function sunkCells(shots: readonly Shot[], layout?: ReadonlyMap<number, number>): Set<number> {
+  const wreck = new Set<number>();
+  if (layout) {
+    const sunk = new Set<number>();
+    for (const shot of shots) if (shot.sunk !== null) sunk.add(shot.sunk);
+    for (const [cell, ship] of layout) if (sunk.has(ship)) wreck.add(cell);
+    return wreck;
+  }
+  const hits = new Set<number>();
+  for (const shot of shots) {
+    if (shot.hit) hits.add(shot.cell);
+    if (shot.sunk === null) continue;
+    const length = FLEET[shot.sunk]?.length ?? 1;
+    const row = Math.floor(shot.cell / BOARD_SIZE);
+    const col = shot.cell % BOARD_SIZE;
+    const lines: number[][] = [];
+    for (const [dr, dc] of [
+      [0, 1],
+      [1, 0],
+    ] as const) {
+      for (let back = 0; back < length; back++) {
+        const line: number[] = [];
+        for (let i = 0; i < length; i++) {
+          const r = row + dr * (i - back);
+          const c = col + dc * (i - back);
+          if (r < 0 || c < 0 || r >= BOARD_SIZE || c >= BOARD_SIZE) break;
+          const cell = r * BOARD_SIZE + c;
+          if (!hits.has(cell) || wreck.has(cell)) break;
+          line.push(cell);
+        }
+        if (line.length === length) lines.push(line);
+      }
+    }
+    // A one-square ship would be found once per axis; it is the same line.
+    const unique = new Set(lines.map((line) => line.join(',')));
+    for (const cell of unique.size === 1 ? lines[0]! : [shot.cell]) wreck.add(cell);
+  }
+  return wreck;
+}
+
 // ---------------------------------------------------------------------------
 // Wire helpers
 // ---------------------------------------------------------------------------

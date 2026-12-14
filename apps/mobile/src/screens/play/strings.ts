@@ -234,6 +234,9 @@ export const playText = {
     finished: (n: number): string => `All ${n} problems done`,
     /** The reducer turned the answer down. Rare, and never left unexplained. */
     refused: 'That answer was not accepted. Try again.',
+    /** Under the next problem: how the last one went for you. */
+    lastRight: 'Last one: right',
+    lastWrong: (sum: string, answer: number): string => `Last one: ${sum} = ${answer}`,
     digit: (d: string): string => `Digit ${d}`,
     signKey: '±',
     signLabel: 'Make it negative or positive',
@@ -500,7 +503,7 @@ export const playText = {
      * about whose move it is.
      */
     noMatchYours: 'No match. Your next flip turns those two back over.',
-    noMatchTheirs: 'No match, and not your turn - their next flip turns those two back over.',
+    noMatchTheirs: 'No match. Their next flip turns those two back over.',
     /** The eight faces, named for a screen reader. Indexed by face, 0-7. */
     symbols: [
       'circle',

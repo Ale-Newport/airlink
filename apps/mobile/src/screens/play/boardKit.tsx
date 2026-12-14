@@ -1,7 +1,22 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import type { PlayerId } from '@airlink/games';
-import { Avatar, Label, SHEET_WIDTH, StatusDot, haptic, useTheme } from '../../ui/index.js';
+import {
+  Avatar,
+  Button,
+  Label,
+  SHEET_WIDTH,
+  StatusDot,
+  haptic,
+  useTheme,
+} from '../../ui/index.js';
 import { playText } from './strings.js';
 
 /**
@@ -37,10 +52,17 @@ const TABLET_GROWTH = 1.6;
  * runs off the bottom. It never drops below `phoneMax`, and on a phone it is
  * exactly `phoneMax`, so phones draw the same boards as before.
  */
-export function useBoardCap(phoneMax: number, height: number, chrome: number): number {
+export function useBoardCap(
+  phoneMax: number,
+  height: number,
+  chrome: number,
+): number {
   const window = useWindowDimensions();
   if (Math.min(window.width, window.height) < TABLET_SIDE) return phoneMax;
-  return Math.max(phoneMax, Math.min(Math.round(phoneMax * TABLET_GROWTH), height - chrome));
+  return Math.max(
+    phoneMax,
+    Math.min(Math.round(phoneMax * TABLET_GROWTH), height - chrome),
+  );
 }
 
 /**
@@ -121,7 +143,11 @@ export function useInk(): Ink {
 }
 
 /** The ink for one player, from the point of view of this device. */
-export function inkFor(ink: Ink, player: PlayerId | null, local: PlayerId): string {
+export function inkFor(
+  ink: Ink,
+  player: PlayerId | null,
+  local: PlayerId,
+): string {
   if (player === null) return ink.empty;
   return player === local ? ink.mine : ink.theirs;
 }
@@ -173,7 +199,7 @@ export function PlayerBar({
         maxWidth: width ?? SHEET_WIDTH,
       }}
     >
-      {players.map((player) => {
+      {players.map(player => {
         const isLocal = player === local;
         const name = isLocal ? playText.room.you : nameFor(player);
         const score = scoreFor?.(player) ?? null;
@@ -183,7 +209,11 @@ export function PlayerBar({
           <View
             key={player}
             accessible
-            accessibilityLabel={[name, score === null ? null : `${playText.room.score} ${score}`, caption]
+            accessibilityLabel={[
+              name,
+              score === null ? null : `${playText.room.score} ${score}`,
+              caption,
+            ]
               .filter((part): part is string => typeof part === 'string')
               .join(', ')}
             style={{
@@ -194,7 +224,9 @@ export function PlayerBar({
               paddingVertical: theme.spacing.sm,
               paddingHorizontal: theme.spacing.md,
               borderRadius: theme.radius.md,
-              backgroundColor: active ? theme.colors.surfaceElevated : 'transparent',
+              backgroundColor: active
+                ? theme.colors.surfaceElevated
+                : 'transparent',
             }}
           >
             <View
@@ -209,9 +241,12 @@ export function PlayerBar({
               <Label variant="footnote" numberOfLines={1}>
                 {name}
               </Label>
-              {caption ? (
+              {/* A game that captions players keeps the line even when this
+                  player has none, so a caption coming and going ("Another go")
+                  does not grow the bar and shove the board under a finger. */}
+              {captionFor ? (
                 <Label variant="caption" tone="tertiary" numberOfLines={1}>
-                  {caption}
+                  {caption ?? ' '}
                 </Label>
               ) : null}
             </View>
@@ -290,12 +325,57 @@ export function BoardSurface({
   );
 }
 
+/**
+ * A row always as tall as one button, for a board whose button comes and goes.
+ *
+ * A Ready or Next button that appears only some of the time, on a board the
+ * room centres vertically, slides the whole board by half a button each time
+ * it comes or goes - usually just as the player's eye settles on it. An
+ * invisible button, hidden from screen readers and touch, holds the height
+ * whatever the text size; what is really there sits on top of it, centred.
+ */
+export function ButtonSlot({
+  children,
+}: {
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <View>
+      <View
+        style={{ opacity: 0 }}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Button title="Ready" onPress={() => undefined} />
+      </View>
+      {children ? (
+        <View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>
+          {children}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** One line of quiet guidance under a board. Never shouts, never blocks. */
-export function Hint({ text, tone = 'tertiary' }: { text: string; tone?: 'tertiary' | 'secondary' }): React.JSX.Element {
+export function Hint({
+  text,
+  tone = 'tertiary',
+}: {
+  /** Null keeps the line, empty, so a hint that comes and goes does not move the board. */
+  text: string | null | undefined;
+  tone?: 'tertiary' | 'secondary';
+}): React.JSX.Element {
   const theme = useTheme();
   return (
-    <Label variant="footnote" tone={tone} align="center" style={{ marginTop: theme.spacing.md }}>
-      {text}
+    <Label
+      variant="footnote"
+      tone={tone}
+      align="center"
+      style={{ marginTop: theme.spacing.md }}
+    >
+      {text || ' '}
     </Label>
   );
 }
@@ -330,7 +410,10 @@ export function Cell({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: disabled || !onPress, ...accessibilityState }}
+      accessibilityState={{
+        disabled: disabled || !onPress,
+        ...accessibilityState,
+      }}
       disabled={disabled || !onPress}
       hitSlop={slop}
       onPress={
@@ -342,7 +425,12 @@ export function Cell({
           : undefined
       }
       style={({ pressed }) => [
-        { width: size, height: size, alignItems: 'center', justifyContent: 'center' },
+        {
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
         style,
         pressed ? { opacity: 0.6 } : null,
       ]}
@@ -375,14 +463,18 @@ export function ChipRow<T extends string | number>({
 }): React.JSX.Element {
   const theme = useTheme();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}>
-      {options.map((option) => {
+    <View
+      style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}
+    >
+      {options.map(option => {
         const selected = option === value;
         return (
           <Pressable
             key={String(option)}
             accessibilityRole="button"
-            accessibilityLabel={accessibilityLabelFor?.(option) ?? labelFor(option)}
+            accessibilityLabel={
+              accessibilityLabelFor?.(option) ?? labelFor(option)
+            }
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             onPress={() => {
@@ -395,7 +487,9 @@ export function ChipRow<T extends string | number>({
                 justifyContent: 'center',
                 paddingHorizontal: theme.spacing.lg,
                 borderRadius: theme.radius.pill,
-                backgroundColor: selected ? theme.colors.accent : theme.colors.surfaceElevated,
+                backgroundColor: selected
+                  ? theme.colors.accent
+                  : theme.colors.surfaceElevated,
                 opacity: disabled ? 0.45 : 1,
               },
               pressed ? { opacity: 0.7 } : null,
@@ -423,10 +517,26 @@ export function FaceOff({
 }): React.JSX.Element {
   const theme = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.lg }}>
-      {players.map((player) => (
-        <View key={player} style={{ alignItems: 'center', gap: theme.spacing.xs }}>
-          <Avatar name={player === local ? playText.room.you : nameFor(player)} peerId={player} size={48} />
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: theme.spacing.lg,
+      }}
+    >
+      {players.map(player => (
+        <View
+          key={player}
+          style={{ alignItems: 'center', gap: theme.spacing.xs }}
+        >
+          {/* The initial is the player's own, "Y" for "You" is nobody's; the
+              label under it is where "You" belongs. */}
+          <Avatar
+            name={nameFor(player) || playText.room.you}
+            peerId={player}
+            size={48}
+          />
           <Label variant="footnote" tone="secondary" numberOfLines={1}>
             {player === local ? playText.room.you : nameFor(player)}
           </Label>

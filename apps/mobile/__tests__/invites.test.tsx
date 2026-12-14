@@ -276,3 +276,22 @@ test('an acknowledgement round-trips through its codec', () => {
   expect(decodeAck(null)).toBeNull();
   expect(decodeAck({ i: 42 } as never)).toBeNull();
 });
+
+test('the other phone picking a saved game back up asks to resume it', async () => {
+  const { clock, maria, sessionA, sessionM } = await twoConnectedPhones();
+  const centre = inviteCentreFor(maria);
+  const players = [sessionA.peerId as string, sessionM.peerId as string];
+
+  // Played once, then both apps were closed mid-game: the row is 'active' here
+  // and no room is open for it.
+  sessionA.sendReliable(MessageType.GAME_INVITE, inviteFor('game-9', 'inv-9a', players, Date.now() + 45000));
+  await clock.advanceAsync(2000);
+  centre.accept('inv-9a');
+  maria.db.games.setState('game-9', 'active', Date.now());
+  expect(maria.db.games.get('game-9')?.state).toBe('active');
+
+  // The host taps Resume: a new invite id for the same game.
+  sessionA.sendReliable(MessageType.GAME_INVITE, inviteFor('game-9', 'inv-9b', players, Date.now() + 45000));
+  await clock.advanceAsync(2000);
+  expect(centre.list().map((i) => i.inviteId)).toEqual(['inv-9b']);
+});

@@ -141,7 +141,9 @@ export interface GameDefinition<TState, TAction extends GameAction = GameAction>
    * True while everyone may act at once - answering the same question, picking
    * in secret, placing a fleet. `currentTurn` still names someone (who is
    * holding things up), but a screen must not tell the other player "their
-   * turn" while they could be answering too. Omitted means "never".
+   * turn" while they could be answering too. Also true for a pause that is no
+   * one's turn, such as Trivia's reveal, which only the host ends but which its
+   * board explains itself. Omitted means "never".
    */
   concurrent?(state: TState): boolean;
 

@@ -311,37 +311,44 @@ export function PongTable({
 
       <View style={{ height: theme.spacing.md }} />
 
-      {serving && !matchOver ? (
-        myServe ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={playText.pong.serve}
-            accessibilityState={{ disabled: !live }}
-            disabled={!live}
-            onPress={() => {
-              haptic('impactMedium');
-              dispatch('serve', null);
-            }}
-            style={({ pressed }) => [
-              {
-                minHeight: MIN_TARGET + 4,
-                borderRadius: theme.radius.md,
-                backgroundColor: theme.colors.accent,
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: live ? 1 : 0.45,
-              },
-              pressed ? { opacity: 0.75 } : null,
-            ]}
-          >
-            <Label variant="headline" tone="onAccent">
-              {playText.pong.serve}
-            </Label>
-          </Pressable>
-        ) : (
-          <Hint text={playText.pong.theirServe(nameFor(players[seat === 0 ? 1 : 0] ?? local))} />
-        )
-      ) : null}
+      {/* The serve slot is held for the whole match, serving or not, so the
+          table does not jump when the Serve button gives way to a line of
+          text, or to nothing once the ball is in play. */}
+      {matchOver ? null : (
+        <View style={{ minHeight: MIN_TARGET + 4, justifyContent: 'center' }}>
+          {serving ? (
+            myServe ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={playText.pong.serve}
+                accessibilityState={{ disabled: !live }}
+                disabled={!live}
+                onPress={() => {
+                  haptic('impactMedium');
+                  dispatch('serve', null);
+                }}
+                style={({ pressed }) => [
+                  {
+                    minHeight: MIN_TARGET + 4,
+                    borderRadius: theme.radius.md,
+                    backgroundColor: theme.colors.accent,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: live ? 1 : 0.45,
+                  },
+                  pressed ? { opacity: 0.75 } : null,
+                ]}
+              >
+                <Label variant="headline" tone="onAccent">
+                  {playText.pong.serve}
+                </Label>
+              </Pressable>
+            ) : (
+              <Hint text={playText.pong.theirServe(nameFor(players[seat === 0 ? 1 : 0] ?? local))} />
+            )
+          ) : null}
+        </View>
+      )}
 
       {/* A decided match has nothing left to steer, and on a small phone the
           result card needs the room the two buttons would take. */}

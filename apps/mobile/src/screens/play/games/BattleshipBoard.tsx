@@ -11,6 +11,7 @@ import {
   fleetCommitment,
   resolveReport,
   shipCells,
+  sunkCells,
   sunkCount,
   type BattleshipState,
   type Ship,
@@ -160,6 +161,11 @@ export function BattleshipBoard({
 
   const shotAt = (shots: readonly Shot[], index: number): Shot | undefined =>
     shots.find((shot) => shot.cell === index);
+  // A sunk ship is drawn whole, not as one dark square among red ones.
+  const myWreck = useMemo(() => sunkCells(myShots, myCells), [myShots, myCells]);
+  const theirWreck = useMemo(() => sunkCells(theirShots), [theirShots]);
+  const seaState = (shot: Shot, index: number, wreck: ReadonlySet<number>): 'sunk' | 'hit' | 'miss' =>
+    wreck.has(index) ? 'sunk' : shot.hit ? 'hit' : 'miss';
 
   // -- placement ------------------------------------------------------------
 
@@ -313,6 +319,7 @@ export function BattleshipBoard({
     theirReveal?.ships.forEach((ship, index) => {
       for (const c of shipCells(ship) ?? []) theirCells.set(c, index);
     });
+    const finalWreck = theirReveal ? sunkCells(theirShots, theirCells) : theirWreck;
     const opponent = players[foe];
     const outcome =
       state.winner === seat
@@ -354,7 +361,7 @@ export function BattleshipBoard({
             label={playText.battleship.theirFleet}
             cellState={(index) => {
               const shot = shotAt(theirShots, index);
-              if (shot) return shot.sunk !== null ? 'sunk' : shot.hit ? 'hit' : 'miss';
+              if (shot) return seaState(shot, index, finalWreck);
               return theirCells.has(index) ? 'ship' : 'water';
             }}
             describe={(index) => {
@@ -452,7 +459,7 @@ export function BattleshipBoard({
           cellState={(index) => {
             const shot = shotAt(theirShots, index);
             if (!shot) return 'water';
-            return shot.sunk !== null ? 'sunk' : shot.hit ? 'hit' : 'miss';
+            return seaState(shot, index, theirWreck);
           }}
           describe={(index) => {
             const shot = shotAt(theirShots, index);
@@ -486,7 +493,7 @@ export function BattleshipBoard({
           label={playText.battleship.yourWaters}
           cellState={(index) => {
             const shot = shotAt(myShots, index);
-            if (shot) return shot.sunk !== null ? 'sunk' : shot.hit ? 'hit' : 'miss';
+            if (shot) return seaState(shot, index, myWreck);
             return myCells.has(index) ? 'ship' : 'water';
           }}
           describe={(index) => {

@@ -125,7 +125,7 @@ export function TicTacToeBoard({
         </View>
       </BoardSurface>
 
-      {hint === null ? null : <Hint text={hint} />}
+      <Hint text={hint} />
     </View>
   );
 }

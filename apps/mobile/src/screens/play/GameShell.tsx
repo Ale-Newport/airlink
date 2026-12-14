@@ -207,7 +207,10 @@ export function GameShell({
       <View
         style={{ flex: 1, paddingHorizontal: inset, justifyContent: 'center' }}
         onLayout={(event) => {
-          const { width: w, height: h } = event.nativeEvent.layout;
+          // The layout is the outer frame, padding included; the board is drawn
+          // inside the padding, so that is taken off - as the fallback does.
+          const { width: outer, height: h } = event.nativeEvent.layout;
+          const w = Math.max(0, outer - inset * 2);
           setBoardBox((held) =>
             held && Math.abs(held.width - w) < 1 && Math.abs(held.height - h) < 1
               ? held

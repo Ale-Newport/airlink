@@ -419,7 +419,7 @@ export function DotsAndBoxesBoard({
 
       {/* The extra go is the one sentence a player must not miss, so it is the
           one the hint line raises its voice for. */}
-      {hint === null ? null : <Hint text={hint} tone={claimer === null ? 'tertiary' : 'secondary'} />}
+      <Hint text={hint} tone={claimer === null ? 'tertiary' : 'secondary'} />
     </View>
   );
 }

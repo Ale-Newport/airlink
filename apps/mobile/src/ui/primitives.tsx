@@ -342,6 +342,12 @@ export function Button({
   loading = false,
   /** Why the button is disabled. Shown under it - never leave the user guessing. */
   disabledReason,
+  /**
+   * Keep the reason's line even while there is nothing to say. Under a game
+   * board the reason comes and goes with every tap, and each time it went the
+   * board above shifted - under a finger already on its way to the next point.
+   */
+  reserveReasonLine = false,
   style,
 }: {
   title: string;
@@ -350,6 +356,7 @@ export function Button({
   disabled?: boolean;
   loading?: boolean;
   disabledReason?: string;
+  reserveReasonLine?: boolean;
   style?: StyleProp<ViewStyle>;
 }): React.JSX.Element {
   const theme = useTheme();
@@ -396,9 +403,9 @@ export function Button({
           </Label>
         )}
       </Pressable>
-      {disabled && disabledReason ? (
+      {(disabled && disabledReason) || reserveReasonLine ? (
         <Label variant="footnote" tone="tertiary" align="center" style={{ marginTop: theme.spacing.xs }}>
-          {disabledReason}
+          {disabled && disabledReason ? disabledReason : ' '}
         </Label>
       ) : null}
     </View>

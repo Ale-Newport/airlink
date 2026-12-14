@@ -64,6 +64,8 @@ export interface GameInviteRecord {
   readonly gameName: string;
   /** True if the seat order makes THIS device the host. Normally false. */
   readonly isHost: boolean;
+  /** The other phone picked a saved game of ours back up; the row is already 'active'. */
+  readonly resuming: boolean;
   readonly receivedAt: number;
   readonly expiresAt: number;
 }
@@ -298,6 +300,7 @@ class GameInviteCentre {
       gameId: invite.gameId,
       gameName: entry.definition.name,
       isHost: host === me,
+      resuming,
       receivedAt: Date.now(),
       expiresAt,
     });

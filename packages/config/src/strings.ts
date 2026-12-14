@@ -111,6 +111,7 @@ export const strings = {
     creatingGame: 'Creating game…',
     waitingForOpponent: 'Waiting for your friend…',
     invitedYou: (name: string, game: string): string => `${name} invited you to play ${game}`,
+    resumeAsk: (name: string, game: string): string => `${name} wants to finish your game of ${game}`,
     accept: 'Play',
     decline: 'Decline',
     yourTurn: 'Your turn',

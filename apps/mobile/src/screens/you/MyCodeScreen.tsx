@@ -104,7 +104,7 @@ export function MyCodeScreen(): React.JSX.Element {
   const qrSize = Math.max(180, Math.min(available, 320));
 
   return (
-    <Screen scroll>
+    <Screen safeTop={false} scroll>
       <Gap size="lg" />
 
       <Label variant="title2" align="center">

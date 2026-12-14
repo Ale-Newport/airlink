@@ -362,7 +362,7 @@ export function PoolTable({
               : playText.room.notYourTurn)}
       </Label>
 
-      {myShot ? <Hint text={playText.pool.aimHint} /> : null}
+      <Hint text={myShot ? playText.pool.aimHint : null} />
     </View>
   );
 }

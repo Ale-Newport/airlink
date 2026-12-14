@@ -275,7 +275,7 @@ describe('pool rules', () => {
     expect(after.ballInHand).toBe(true);
   });
 
-  it('fouls when a legal contact pots nothing', () => {
+  it('passes the table on, without a foul, when a legal contact pots nothing', () => {
     const s = tableWith([
       [CUE_BALL, 100, 250],
       [1, 300, 250],
@@ -284,7 +284,9 @@ describe('pool rules', () => {
     const after = shoot(s, 'a', RIGHT, 0.5);
     expect(ball(after, 1).potted).toBe(false);
     expect(after.turnIndex).toBe(1);
-    expect(after.ballInHand).toBe(true);
+    expect(after.ballInHand).toBe(false);
+    // The cue ball stays where it stopped rather than going back to the spot.
+    expect(ball(after, CUE_BALL).x).not.toBe(HEAD_SPOT_X);
   });
 
   it('fouls when the wrong group is struck first', () => {

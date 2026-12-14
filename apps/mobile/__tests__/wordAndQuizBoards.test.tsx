@@ -127,6 +127,42 @@ describe('Word Duel', () => {
     expect(view.getByLabelText(`cat, ${playText.wordDuel.points(1)}`)).toBeTruthy();
   });
 
+  test('a diagonal drag through the corner between four letters picks up neither of the other two', async () => {
+    // r t . .
+    // n a . .
+    // A finger going from r to a crosses the point where r, t, n and a meet.
+    const grid = ['r', 't', 'e', 'e', 'n', 'a', 'e', 'e', 'e', 'e', 'e', 'e', 'e', 'e', 'e', 'e'];
+    const dispatch = jest.fn(() => true);
+    const view = await inTheme(<WordDuelBoard {...props(duel({ grid }), { dispatch, turn: null })} />);
+    const tile = view.getAllByLabelText('R', { exact: true })[0]!;
+    let surface = tile.parent;
+    while (surface && !surface.props.onResponderGrant) surface = surface.parent;
+    const pitch = surface!.props.style.width / 4;
+    const at = (x: number, y: number) => ({ nativeEvent: { locationX: x * pitch, locationY: y * pitch } });
+
+    await fireEvent(tile, 'responderGrant', at(0.5, 0.5));
+    // A real finger never runs exactly along the diagonal: this one wobbles a
+    // few points either side of it as it crosses the corner.
+    for (const [x, y] of [[0.8, 0.78], [0.97, 0.94], [1.03, 0.97], [1.06, 1.04], [1.2, 1.22], [1.5, 1.5]] as const) {
+      await fireEvent(tile, 'responderMove', at(x, y));
+    }
+    for (const x of [1.2, 0.98, 0.5]) await fireEvent(tile, 'responderMove', at(x, 1.5));
+    await fireEvent(tile, 'responderRelease', at(0.5, 1.5));
+
+    expect(dispatch).toHaveBeenCalledWith('submit', { word: 'ran', path: [0, 5, 4] });
+  });
+
+  test('a finished round in a short box gives up the touch-target floor rather than overflow it', async () => {
+    // A 375 x 667 phone with the result card up leaves the board about this much.
+    const state = duel({ finishedBy: ['me', 'them'], openUntil: 0 });
+    const short = { turn: null, live: false, disabledReason: playText.room.gameFinished, height: 330 };
+    const view = await inTheme(<WordDuelBoard {...props(state, short)} />);
+    let surface = view.getAllByLabelText(state.grid[0]!.toUpperCase(), { exact: true })[0]!.parent;
+    while (surface && !surface.props.onResponderGrant) surface = surface.parent;
+    expect(surface!.props.style.width).toBeLessThan(44 * 4);
+    expect(view.queryByText(playText.wordDuel.finish)).toBeNull();
+  });
+
   test('a finished round does not say it is waiting for anybody', async () => {
     const state = duel({ finishedBy: ['me', 'them'], openUntil: 0 });
     const view = await inTheme(
@@ -177,5 +213,17 @@ describe('Trivia', () => {
       <TriviaBoard {...props(finished, { turn: null, live: false, disabledReason: playText.room.gameFinished })} />,
     );
     expect(view.queryByText(playText.trivia.nextQuestion)).toBeNull();
+  });
+
+  test('the row under the answers is a button tall before the reveal as well as after it', async () => {
+    // The board is centred, so a Next button that only exists after the
+    // reveal lifts everything above it. The row is held open by a hidden
+    // button the whole time, open question included.
+    const open: TriviaState = trivia.createInitialState(setup);
+    const revealed = { ...open, revealed: true };
+    for (const state of [open, revealed]) {
+      const view = await inTheme(<TriviaBoard {...props(state, { turn: null, isHost: true })} />);
+      expect(view.getAllByText('Ready', { includeHiddenElements: true })).toHaveLength(1);
+    }
   });
 });

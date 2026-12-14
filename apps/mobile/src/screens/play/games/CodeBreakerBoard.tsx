@@ -360,6 +360,7 @@ export function CodeBreakerBoard({
             onPress={submit}
             disabled={!live || !myTurn || !complete || spent}
             disabledReason={submitReason}
+            reserveReasonLine
           />
         </View>
       )}

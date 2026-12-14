@@ -62,8 +62,9 @@ export function GamePickerScreen(): React.JSX.Element {
     );
   }
 
+  // Under the sheet's own header, which has already cleared the status bar.
   return (
-    <Screen scroll maxWidth={GRID_WIDTH}>
+    <Screen safeTop={false} scroll maxWidth={GRID_WIDTH}>
       <Gap size="lg" />
       <Row gap="md">
         <Avatar name={name} peerId={peer?.peerId ?? null} color={peer?.avatarColor ?? null} size={44} />

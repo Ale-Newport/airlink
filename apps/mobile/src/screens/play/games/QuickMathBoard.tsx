@@ -10,6 +10,7 @@ import {
   QUICK_MATH_MAX_ANSWER_VALUE as MAX_ANSWER_VALUE,
   QUICK_MATH_ROUNDS,
   quickMathCurrentProblem as currentProblem,
+  quickMathProblemAt as problemAt,
   type QuickMathProblem,
   quickMathProblemText as problemText,
   type QuickMathState,
@@ -123,6 +124,21 @@ export function QuickMathBoard({
   const [digits, setDigits] = useState('');
   const [negative, setNegative] = useState(false);
   const [refused, setRefused] = useState(false);
+  /** The answer this phone sent, kept to say how it went once the round turns. */
+  const sent = useRef<{ round: number; value: number } | null>(null);
+  const [verdict, setVerdict] = useState<string | null>(null);
+
+  useEffect(() => {
+    const last = sent.current;
+    if (last !== null && last.round === state.round - 1) {
+      const previous = problemAt(state.seed, last.round);
+      setVerdict(
+        last.value === previous.answer
+          ? playText.quickMath.lastRight
+          : playText.quickMath.lastWrong(problemText(previous), previous.answer),
+      );
+    }
+  }, [state.round, state.seed]);
 
   useEffect(() => {
     // A new problem is a new clock and an empty entry. The round number is what
@@ -215,6 +231,7 @@ export function QuickMathBoard({
     // already in flight is its call to make, and a refusal is shown rather than
     // swallowed.
     if (!dispatch('answer', { round: state.round, value, ms })) setRefused(true);
+    else sent.current = { round: state.round, value };
   };
 
   const typed = digits.length === 0 ? null : (negative ? -1 : 1) * Number(digits);
@@ -369,7 +386,11 @@ export function QuickMathBoard({
       {/* One line, always reserved. A refusal appearing must not shove the
           keypad upwards under a finger already on its way down. */}
       <View style={{ height: hintHeight, overflow: 'hidden' }}>
-        {refused ? <Hint text={playText.quickMath.refused} tone="secondary" /> : null}
+        {refused ? (
+          <Hint text={playText.quickMath.refused} tone="secondary" />
+        ) : verdict !== null && digits.length === 0 && !answered ? (
+          <Hint text={verdict} />
+        ) : null}
       </View>
     </View>
   );

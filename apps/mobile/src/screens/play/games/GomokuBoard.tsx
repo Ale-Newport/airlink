@@ -502,6 +502,7 @@ export function GomokuBoard({
         onPress={play}
         disabled={blocked !== null}
         disabledReason={blocked ?? undefined}
+        reserveReasonLine
       />
     </View>
   );

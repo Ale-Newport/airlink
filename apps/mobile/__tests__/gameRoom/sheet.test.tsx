@@ -83,3 +83,31 @@ test('the invite sheet stays out of the way of a room already open with that fri
   // Leave the room without answering and the question is still there to answer.
   expect(ui.queryByText(strings.play.accept)).not.toBeNull();
 });
+
+test('a friend resuming a saved game is asked to pick it back up, not silently ignored', async () => {
+  const p = await twoPhones();
+  fakeTimers();
+  const ui = await render(
+    <ThemeProvider>
+      <ClientCtx.Provider value={p.B}>
+        <GameInviteHost />
+      </ClientCtx.Provider>
+    </ThemeProvider>,
+  );
+  const invite = (inviteId: string) =>
+    encodeInvite({ inviteId, sessionId: 'saved', gameId: 'tic-tac-toe', version: 1, seed: 7, players: [p.idA, p.idB], expiresAt: Date.now() + 45000 });
+  // Played, then both apps closed mid-game: the row here is 'active', no room is open.
+  p.sA.sendReliable(MessageType.GAME_INVITE, invite('first'));
+  await tick(p.clock, 2000);
+  const { inviteCentreFor } = require('../../src/screens/play/inviteCentre');
+  inviteCentreFor(p.B).accept('first');
+  p.B.db.games.setState('saved', 'active', Date.now());
+  await tick(p.clock, 100);
+  expect(ui.queryByText(strings.play.accept)).toBeNull();
+
+  // The other phone taps Resume.
+  p.sA.sendReliable(MessageType.GAME_INVITE, invite('resume'));
+  await tick(p.clock, 2000);
+  expect(ui.queryByText(strings.play.accept)).not.toBeNull();
+  expect(ui.queryByText(/wants to finish your game/)).not.toBeNull();
+});

@@ -3,6 +3,7 @@
  * what is counted, and what is sent when the link blinks.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { createContext } from '@airlink/games';
 import { ThemeProvider } from '../src/ui/index.js';
@@ -117,6 +118,43 @@ describe('Reaction', () => {
     now += 30;
     await fireEvent(view.getByLabelText(playText.reaction.tapTarget), 'pressIn', { nativeEvent: { timestamp: touchedAt } });
     expect(dispatch).toHaveBeenCalledWith('tap', { atMs: state.greenAtMs + 250 });
+  });
+
+  test('the winner of a walkover is not shown as a false start', async () => {
+    const armed = armedReaction();
+    const ctx = createContext([...players], 5);
+    // Maria jumps the gun; the round ends there and I take it without tapping.
+    const state = reaction.applyAction(armed, { type: 'tap', player: 'them', seq: 1, payload: { atMs: 10 } }, ctx);
+    const view = await render(
+      <ThemeProvider>
+        <ReactionBoard {...props(state, jest.fn(() => true))} />
+      </ThemeProvider>,
+    );
+    expect(view.getByText(`Maria ${playText.reaction.falseStart}`)).toBeTruthy();
+    expect(view.queryByText(`You ${playText.reaction.falseStart}`)).toBeNull();
+    expect(view.getByText(`You ${playText.reaction.noTime}`)).toBeTruthy();
+  });
+
+  test('the target does not move or resize when the Ready button goes', async () => {
+    const setup = { players: [...players], seed: 5, options: {} };
+    const arming = reaction.createInitialState(setup);
+    const live = armedReaction();
+    const panelHeight = async (state: ReactionState) => {
+      const view = await render(
+        <ThemeProvider>
+          <ReactionBoard {...props(state, jest.fn(() => true), { height: 400 })} />
+        </ThemeProvider>,
+      );
+      const height = (StyleSheet.flatten(view.getByTestId('reaction-panel').props.style) as { height?: number }).height;
+      // The Ready button's slot is kept, invisibly, once the round is live.
+      const slots = view.getAllByText('Ready', { includeHiddenElements: true }).length;
+      return { height, slots };
+    };
+    const before = await panelHeight(arming);
+    const after = await panelHeight(live);
+    expect(after.height).toBe(before.height);
+    expect(before.slots).toBe(1);
+    expect(after.slots).toBe(1);
   });
 });
 

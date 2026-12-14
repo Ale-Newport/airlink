@@ -96,6 +96,7 @@ export {
   isLegalLayout,
   resolveReport,
   shipCells,
+  sunkCells,
   sunkCount,
 } from '../../../../../packages/games/src/games/battleship.js';
 export type {
@@ -213,6 +214,7 @@ export {
   MAX_ANSWER_MS as QUICK_MATH_MAX_ANSWER_MS,
   MAX_ANSWER_VALUE as QUICK_MATH_MAX_ANSWER_VALUE,
   currentProblem as quickMathCurrentProblem,
+  problemAt as quickMathProblemAt,
   problemText as quickMathProblemText,
 } from '../../../../../packages/games/src/games/quickMath.js';
 export type { QuickMathProblem } from '../../../../../packages/games/src/games/quickMath.js';

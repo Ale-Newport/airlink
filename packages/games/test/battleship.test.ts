@@ -16,6 +16,7 @@ import {
   isLegalLayout,
   resolveReport,
   shipCells,
+  sunkCells,
   sunkCount,
   type BattleshipAction,
   type BattleshipState,
@@ -930,5 +931,42 @@ describe('battleship conformance', () => {
         toHex(encodeCbor(battleship.encodeState(A.currentState))),
       );
     }
+  });
+});
+
+describe('sunkCells', () => {
+  const DESTROYER = FLEET.findIndex((ship) => ship.name === 'destroyer');
+  const SUBMARINE = FLEET.findIndex((ship) => ship.name === 'submarine');
+  const hit = (cell: number, sunk: number | null = null): Shot => ({ cell, hit: true, sunk });
+
+  it('shows the whole wreck, not only the square that sank it', () => {
+    expect([...sunkCells([hit(0), hit(1, DESTROYER)])].sort((a, b) => a - b)).toEqual([0, 1]);
+    // Vertical, and sunk from the top end.
+    expect([...sunkCells([hit(2 * BOARD_SIZE + 5), hit(BOARD_SIZE + 5, DESTROYER)])].sort((a, b) => a - b)).toEqual([
+      BOARD_SIZE + 5,
+      2 * BOARD_SIZE + 5,
+    ]);
+  });
+
+  it('claims only the sinking square when the hits fit more than one line', () => {
+    // Hits either side of 11: the destroyer was 10-11 or 11-12, and the other
+    // hit is a live ship the shooter must not be told about.
+    expect([...sunkCells([hit(10), hit(12), hit(11, DESTROYER)])]).toEqual([11]);
+  });
+
+  it('does not reuse a wreck for the next ship', () => {
+    const shots = [hit(0), hit(1, DESTROYER), hit(2), hit(3), hit(4, SUBMARINE)];
+    expect([...sunkCells(shots)].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('with the layout, is exact', () => {
+    const layout = new Map<number, number>([
+      [10, DESTROYER],
+      [11, DESTROYER],
+      [12, SUBMARINE],
+      [13, SUBMARINE],
+      [14, SUBMARINE],
+    ]);
+    expect([...sunkCells([hit(10), hit(12), hit(11, DESTROYER)], layout)].sort((a, b) => a - b)).toEqual([10, 11]);
   });
 });

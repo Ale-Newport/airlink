@@ -435,7 +435,16 @@ function Result({
       </Label>
       <Gap size="lg" />
       <View style={{ gap: theme.spacing.sm }}>
-        <Button title={strings.play.rematch} onPress={onRematch} disabled={!room.live} disabledReason={room.live ? undefined : playText.room.waitingForLink} />
+        {/* Their rematch is already asked, in the card above with its own
+            Accept: a second Rematch here would be two buttons for one thing. */}
+        {room.incomingRematch ? null : (
+          <Button
+            title={strings.play.rematch}
+            onPress={onRematch}
+            disabled={!room.live}
+            disabledReason={room.live ? undefined : playText.room.waitingForLink}
+          />
+        )}
         <Button title={strings.play.leaveGame} variant="secondary" onPress={onLeave} />
       </View>
     </Card>

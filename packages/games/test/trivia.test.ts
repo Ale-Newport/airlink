@@ -167,6 +167,20 @@ describe('trivia answering', () => {
     expect(t.state().choices).toEqual([key, UNANSWERED]);
   });
 
+  it('never announces a turn, even while the host holds the reveal', () => {
+    const t = table(['a', 'b'], 5, 3);
+    const key = peekCorrect(t.state());
+    expect(t.of('b').isConcurrent).toBe(true);
+    t.submit('a', 'answer', { choice: key, elapsedMs: 1000 });
+    t.submit('b', 'answer', { choice: key, elapsedMs: 1000 });
+    expect(t.state().revealed).toBe(true);
+    // Only the host may move on, but that is the board's to say ("your friend
+    // is running the questions"), not a "Your turn" / "Ana's turn" line.
+    expect(t.of('a').isConcurrent).toBe(true);
+    expect(t.of('b').isConcurrent).toBe(true);
+    expect(t.submit('b', 'next', {}).accepted).toBe(false);
+  });
+
   it('closes the question by itself once everyone has answered', () => {
     const t = table(['a', 'b'], 5, 3);
     const key = peekCorrect(t.state());

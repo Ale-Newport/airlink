@@ -496,8 +496,15 @@ export const trivia: GameDefinition<TriviaState, TriviaAction> = {
     return { kind: GameStatusKind.DRAW, reason: `${winners.length} players tied on ${best} points` };
   },
 
+  /*
+   * The whole game, reveal included. Between questions only the host may move
+   * on (validateAction), but that pause is nobody's "turn": the board says it
+   * ("Next question" for the host, "your friend is running the questions" for
+   * the guest). Reporting false here put "Ana's turn" over the scored question
+   * and pushed the board down a line for every reveal.
+   */
   concurrent(state): boolean {
-    return !state.finished && !state.revealed;
+    return !state.finished;
   },
 
   currentTurn(state): PlayerId | null {

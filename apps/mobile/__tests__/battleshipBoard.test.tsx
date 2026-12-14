@@ -149,3 +149,23 @@ test('a tap on their waters fires at exactly that square', async () => {
   await fireEvent.press(view.getByLabelText('Fire at B4'));
   expect(dispatch).toHaveBeenCalledWith('fire', { cell: 13 });
 });
+
+test('a sunk ship is drawn whole on their waters, not as one dark square among red ones', async () => {
+  const firing: BattleshipState = { ...fresh(), phase: BattleshipPhase.FIRING, commitments: [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]] };
+  // Their destroyer on A1-A2, sunk from A2; a lone hit on F1 is still afloat.
+  const theirShots: Shot[] = [
+    { cell: 50, hit: true, sunk: null },
+    { cell: 0, hit: true, sunk: null },
+    { cell: 1, hit: true, sunk: 4 },
+  ];
+  const state: BattleshipState = { ...firing, shots: [[], theirShots] };
+  const { view } = await renderBoard(state, { turn: 'me' });
+  const fill = (label: string) => {
+    const square = view.getByLabelText(label).children[0];
+    return typeof square === 'string' ? undefined : StyleSheet.flatten(square?.props.style).backgroundColor;
+  };
+  const { hit, sunk, ships } = playText.battleship;
+  expect(fill(`A1, ${hit}`)).toBe(fill(`A2, ${sunk(ships[4] ?? '')}`));
+  expect(fill(`A1, ${hit}`)).toBeDefined();
+  expect(fill(`A1, ${hit}`)).not.toBe(fill(`F1, ${hit}`));
+});
