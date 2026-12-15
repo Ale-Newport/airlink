@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <!-- connect-src is narrowed further to the exact project URL by app.js at start-up. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://*.supabase.co http://127.0.0.1:55421; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://*.neon.tech; base-uri 'none'; form-action 'none'">
   <title>AirLink moderation</title>
   <link rel="stylesheet" href="style.css">
   <script src="config.js" defer></script>
@@ -26,8 +26,8 @@
   <main>
     <section id="not-configured" hidden>
       <h2>Backend not configured yet</h2>
-      <p>The moderation backend URL is empty. Fill in <code>services.moderation</code> in
-        <code>packages/config/src/services.ts</code> and rebuild the site. See docs/moderation/BACKEND.md.</p>
+      <p>The Neon Auth and Data API URLs are empty. Fill them in
+        <code>moderation/admin/config.js</code> and rebuild the site. See docs/moderation/BACKEND.md.</p>
     </section>
 
     <section id="sign-in" hidden aria-labelledby="sign-in-title">
@@ -38,7 +38,7 @@
         <button type="submit">Send code</button>
       </form>
       <form id="code-form" hidden novalidate>
-        <label for="code">6-digit code from the email (or open its sign-in link in this browser)</label>
+        <label for="code">6-digit code from the email</label>
         <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
         <button type="submit">Sign in</button>
         <button type="button" id="code-back" class="link">Use another email</button>

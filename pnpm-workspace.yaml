@@ -3,6 +3,7 @@ packages:
   - 'apps/*'
   - 'native/*'
   - 'tests'
+  - 'neon'
 
 # Patched releases of transitive build/dev tooling, each held inside the major
 # version its parent asked for. None of these ship inside the app bundle.

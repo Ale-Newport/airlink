@@ -27,7 +27,7 @@ export interface AlertItem extends ReportSummary {
 }
 
 export function adminUrl(reference?: string): string {
-  const base = Deno.env.get('MODERATION_ADMIN_URL') || DEFAULT_ADMIN_URL;
+  const base = process.env.MODERATION_ADMIN_URL || DEFAULT_ADMIN_URL;
   return reference ? `${base}#ref=${encodeURIComponent(reference)}` : base;
 }
 
@@ -71,17 +71,17 @@ export function alertNotice(items: AlertItem[], link = adminUrl()): Notice {
 type Outcome = 'sent' | 'skipped' | 'failed';
 
 export async function notify(notice: Notice): Promise<{ email: Outcome; push: Outcome }> {
-  const resendKey = Deno.env.get('RESEND_API_KEY');
-  const to = Deno.env.get('MODERATION_ALERT_EMAIL');
-  const ntfyUrl = Deno.env.get('NTFY_TOPIC_URL');
-  const ntfyToken = Deno.env.get('NTFY_TOKEN');
+  const resendKey = process.env.RESEND_API_KEY;
+  const to = process.env.MODERATION_ALERT_EMAIL;
+  const ntfyUrl = process.env.NTFY_TOPIC_URL;
+  const ntfyToken = process.env.NTFY_TOKEN;
 
   const email: Promise<Outcome> = resendKey && to
     ? send('email', 'https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        from: Deno.env.get('MODERATION_ALERT_FROM') || 'AirLink Moderation <onboarding@resend.dev>',
+        from: process.env.MODERATION_ALERT_FROM || 'AirLink Moderation <onboarding@resend.dev>',
         to: [to],
         subject: notice.title,
         text: notice.body,

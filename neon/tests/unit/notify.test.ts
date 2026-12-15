@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { alertNotice, notify, reportNotice } from '../../functions/_shared/notify.ts';
+import { alertNotice, notify, reportNotice } from '../../src/shared/notify.ts';
 
 const received = Date.UTC(2026, 11, 9, 10, 0, 0);
 

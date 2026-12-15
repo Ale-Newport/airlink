@@ -1,23 +1,27 @@
 -- pgTAP: row-level security, moderator RPCs, audit log, rate limits, SLA
--- alerts and retention. Run with `supabase test db`.
+-- alerts and retention, against a Neon branch. Run with neon/tests/run-db-tests.sh
+-- (it creates a throwaway branch, applies neon/migrations and deletes it).
 begin;
-create extension if not exists pgtap with schema extensions;
-select plan(86);
+create extension if not exists pgtap;
+select plan(88);
 
--- Start from empty tables so counts do not depend on whatever a local stack
--- already holds (e.g. after the e2e run). Everything is rolled back at the end.
-set local session_replication_role = replica; -- skips the append-only trigger for this cleanup only
+-- Start from empty tables so counts do not depend on whatever the branch
+-- already holds (a test branch is a copy of production). Everything is rolled
+-- back at the end, and the branch is deleted afterwards.
+-- Neon does not let the owner set session_replication_role, so the cleanup
+-- uses the same transaction-local flag that purge_expired() uses.
+select set_config('moderation.retention_purge', 'on', true);
 delete from public.moderation_actions;
 delete from public.reports;
 delete from public.suspensions;
 delete from public.rate_limits;
 delete from public.moderators;
-set local session_replication_role = origin;
+select set_config('moderation.retention_purge', 'off', true);
 
 -- ------------------------------------------------------------------ fixtures
-insert into auth.users (id, email, aud, role)
-values ('11111111-1111-1111-1111-111111111111', 'mod@example.test', 'authenticated', 'authenticated'),
-       ('22222222-2222-2222-2222-222222222222', 'user@example.test', 'authenticated', 'authenticated');
+insert into neon_auth."user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+values ('11111111-1111-1111-1111-111111111111', 'mod', 'mod@example.test', true, now(), now()),
+       ('22222222-2222-2222-2222-222222222222', 'user', 'user@example.test', true, now(), now());
 insert into public.moderators (user_id) values ('11111111-1111-1111-1111-111111111111');
 
 create function pg_temp.report(ref text, kind text, reporter text, subject text) returns jsonb
@@ -70,25 +74,25 @@ select throws_ok($$ select public.submit_report('{"reference":"AL-2000-0009","ki
   '22023', null, 'web reports need a rate-limit key');
 select is((select count(*)::int from public.rate_limits where key = 'hash-a'), 5, 'only the hash is kept for rate limiting');
 
--- ------------------------------------------------------------------ anon
-set local role anon;
-select throws_ok('select id from public.reports', '42501', null, 'anon cannot read reports');
-select throws_ok('select * from public.suspensions', '42501', null, 'anon cannot read suspensions');
-select throws_ok('select * from public.moderation_actions', '42501', null, 'anon cannot read the audit log');
-select throws_ok('select * from public.moderators', '42501', null, 'anon cannot read moderators');
-select throws_ok('select * from public.rate_limits', '42501', null, 'anon cannot read rate limits');
+-- ------------------------------------------------------------- anonymous
+set local role anonymous;
+select throws_ok('select id from public.reports', '42501', null, 'anonymous cannot read reports');
+select throws_ok('select * from public.suspensions', '42501', null, 'anonymous cannot read suspensions');
+select throws_ok('select * from public.moderation_actions', '42501', null, 'anonymous cannot read the audit log');
+select throws_ok('select * from public.moderators', '42501', null, 'anonymous cannot read moderators');
+select throws_ok('select * from public.rate_limits', '42501', null, 'anonymous cannot read rate limits');
 select throws_ok($$ insert into public.reports (reference, kind, category, reporter_peer_id, subject_peer_id)
-  values ('AL-3000-0001', 'report', 'spam', 'RRRRRRRRRRRRRRRR', 'SSSSSSSSSSSSSSSS') $$, '42501', null, 'anon cannot insert reports');
+  values ('AL-3000-0001', 'report', 'spam', 'RRRRRRRRRRRRRRRR', 'SSSSSSSSSSSSSSSS') $$, '42501', null, 'anonymous cannot insert reports');
 select throws_ok($$ insert into public.suspensions (peer_id, status, reason) values ('SSSSSSSSSSSSSSSS', 'banned', 'x') $$,
-  '42501', null, 'anon cannot insert suspensions');
-select throws_ok($$ select public.submit_report('{}'::jsonb, 'k') $$, '42501', null, 'anon cannot call submit_report');
-select throws_ok('select * from public.report_queue()', '42501', null, 'anon cannot call report_queue');
+  '42501', null, 'anonymous cannot insert suspensions');
+select throws_ok($$ select public.submit_report('{}'::jsonb, 'k') $$, '42501', null, 'anonymous cannot call submit_report');
+select throws_ok('select * from public.report_queue()', '42501', null, 'anonymous cannot call report_queue');
 select throws_ok($$ select public.set_report_status(gen_random_uuid(), 'dismissed', 'x') $$, '42501', null,
-  'anon cannot call set_report_status');
+  'anonymous cannot call set_report_status');
 select throws_ok($$ select public.suspend_peer('SSSSSSSSSSSSSSSS', 'banned', 'x') $$, '42501', null,
-  'anon cannot call suspend_peer');
-select throws_ok('select * from public.moderation_list_entries()', '42501', null, 'anon cannot call moderation_list_entries');
-select throws_ok('select * from public.claim_sla_alerts()', '42501', null, 'anon cannot call claim_sla_alerts');
+  'anonymous cannot call suspend_peer');
+select throws_ok('select * from public.moderation_list_entries()', '42501', null, 'anonymous cannot call moderation_list_entries');
+select throws_ok('select * from public.claim_sla_alerts()', '42501', null, 'anonymous cannot call claim_sla_alerts');
 reset role;
 
 -- ------------------------------------------- authenticated, not a moderator
@@ -240,9 +244,21 @@ select ok((select bool_and(pg_temp.report('AL-5' || lpad(i::text, 3, '0') || '-0
 select is(pg_temp.report('AL-6000-0000', 'report', 'P000000000000001', 'SSSSSSSSSSSSSSSS') ->> 'result', 'rate_limited',
   'the 201st signed report in an hour is refused, even from a new device');
 
--- ------------------------------------------------------------------- cron
-select is((select count(*)::int from cron.job where jobname in ('moderation-sla-alerts', 'moderation-retention')), 2,
-  'both cron jobs are scheduled');
+-- ------------------------------------------------------- moderation_api role
+-- The Neon Function's role: the four functions it needs, no table access.
+select ok(has_function_privilege('moderation_api', 'public.submit_report(jsonb, text)', 'execute')
+  and has_function_privilege('moderation_api', 'public.moderation_list_entries()', 'execute')
+  and has_function_privilege('moderation_api', 'public.claim_sla_alerts()', 'execute')
+  and has_function_privilege('moderation_api', 'moderation_private.purge_expired(interval, interval)', 'execute'),
+  'moderation_api can run submit_report, the list, the SLA claim and the purge');
+select ok(not has_function_privilege('moderation_api', 'public.set_report_status(uuid, public.report_status, text)', 'execute')
+  and not has_function_privilege('moderation_api', 'public.suspend_peer(text, public.suspension_status, text, timestamptz, uuid)', 'execute'),
+  'moderation_api cannot run moderator RPCs');
+select ok(not has_table_privilege('moderation_api', 'public.reports', 'select')
+  and not has_table_privilege('moderation_api', 'public.moderation_actions', 'insert')
+  and not has_table_privilege('authenticated', 'public.reports', 'insert')
+  and not has_table_privilege('anonymous', 'public.suspensions', 'select'),
+  'no direct table privileges for the function role or the Data API roles');
 
 select * from finish();
 rollback;

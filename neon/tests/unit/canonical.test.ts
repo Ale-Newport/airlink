@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { canonicalJson, signedBytes } from '../../functions/_shared/canonical.ts';
-import { fromBase64, fromHex, peerIdFromPublicKey, signerFromSeed, toBase32, toBase64, verifyEd25519 } from '../../functions/_shared/crypto.ts';
-import vector from '../../functions/_shared/canonical.test-vector.json' with { type: 'json' };
+import { canonicalJson, signedBytes } from '../../src/shared/canonical.ts';
+import { fromBase64, fromHex, peerIdFromPublicKey, signerFromSeed, toBase32, toBase64, verifyEd25519 } from '../../src/shared/crypto.ts';
+import vector from '../../src/shared/canonical.test-vector.json' with { type: 'json' };
 
 Deno.test('canonicalJson sorts keys at every level, keeps array order, no whitespace', () => {
   assert.equal(canonicalJson({ b: 1, a: [3, { d: null, c: true }], A: 'x' }), '{"A":"x","a":[3,{"c":true,"d":null}],"b":1}');

@@ -193,6 +193,22 @@ describe('reports', () => {
     expect(verifyReport(JSON.parse(String(init.body)) as SignedReport)).toBe(true);
   });
 
+  test('the Neon backend needs no apikey: none is sent, and reports still go out', async () => {
+    const client = await bootClient();
+    const safety = safetyCenterFor(client);
+    safety.report({ subjectPeerId: THEM, subjectName: 'Mallory', category: 'spam' });
+
+    moderation.url = 'https://moderation.test';
+    moderation.anonKey = '';
+    expect(safety.backendConfigured).toBe(true);
+
+    const fetchMock = respond(201, { receivedAt: 1_797_000_000_000 });
+    await safety.flush();
+    expect(safety.reports()[0]?.status).toBe('received');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(Object.keys(init.headers as Record<string, string>)).toEqual(['Content-Type']);
+  });
+
   test('a reference already taken is re-signed under a new one, not dropped', async () => {
     const client = await bootClient();
     const safety = safetyCenterFor(client);

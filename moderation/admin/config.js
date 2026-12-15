@@ -1,7 +1,8 @@
-// Public values only (the Supabase project URL and anon key); never a service
-// key. Fill both in by hand once the backend is deployed (docs/moderation/
-// BACKEND.md); the site build copies this file unchanged. Empty URL = "not configured".
+// Public values only: the Neon Auth URL and the Neon Data API base URL of the
+// AirLink project (aws-eu-central-1, branch main). Never a database URL,
+// password or signing key. The site build copies this file unchanged.
+// Empty values = "not configured". See docs/moderation/BACKEND.md.
 window.AIRLINK_MODERATION = {
-  url: 'https://uanempajbragtsfacdol.supabase.co',
-  anonKey: 'sb_publishable_0DZikK74Zmu5xfKCzXpHXg_aidu-u9h',
+  authUrl: 'https://ep-twilight-mode-bhbc2w1j.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth',
+  dataUrl: 'https://ep-twilight-mode-bhbc2w1j.apirest.c-10.eu-central-1.aws.neon.tech/neondb',
 };

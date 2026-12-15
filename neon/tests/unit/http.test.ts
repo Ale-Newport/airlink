@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { allowedOrigin, clientIp, corsHeaders, ipHash, readBodyCapped } from '../../functions/_shared/http.ts';
-import { timingSafeEqual } from '../../functions/_shared/crypto.ts';
+import { allowedOrigin, clientIp, corsHeaders, ipHash, readBodyCapped } from '../../src/shared/http.ts';
+import { timingSafeEqual } from '../../src/shared/crypto.ts';
 
 Deno.test('rate-limit key: first x-forwarded-for address, salted hash, never the raw address', async () => {
   assert.equal(clientIp(new Headers({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' })), '203.0.113.7');

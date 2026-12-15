@@ -1,6 +1,6 @@
 /**
  * Safety reports and the suspension list: the wire formats shared with the
- * moderation backend (supabase/functions), and the signing that makes both
+ * moderation backend (neon/src), and the signing that makes both
  * trustworthy without accounts.
  *
  * A report is signed by the reporter's identity key, so the backend can tell
@@ -12,7 +12,7 @@
  * Canonical JSON (the bytes that are signed): object keys sorted by UTF-16 code
  * unit at every level, no whitespace, values encoded exactly as JSON.stringify
  * encodes them, `undefined` members omitted. The backend implements the same
- * function; supabase/functions/_shared/canonical.test-vector.json pins both.
+ * function; neon/src/shared/canonical.test-vector.json pins both.
  */
 import { sign, verifySignature } from '../crypto/primitives.js';
 import { peerIdFromIdentityKey, type LocalIdentity } from '../crypto/identity.js';

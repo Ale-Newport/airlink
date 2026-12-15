@@ -13,8 +13,8 @@ Date: 2026-12-09. Machine: macOS (Darwin 27.2), Xcode with iOS 27.2 simulator ru
 | App (Jest + React Native Testing Library) | `pnpm --filter @airlink/mobile test` | 211 / 211 pass |
 | — of which safety (terms, block, filter, reports, suspensions) | `__tests__/safety.test.tsx` | 13 / 13 |
 | — of which build number, entitlement, universal-link parsing | `__tests__/appInfo.test.ts` | 5 / 5 |
-| Moderation backend: SQL/RLS (pgTAP) | `supabase test db` | 78 / 78 pass (local Supabase) |
-| Moderation backend: Edge Functions end-to-end | `deno test` against local stack | 15 / 15 pass |
+| Moderation backend: SQL/RLS (pgTAP) | `supabase test db` | 78 / 78 pass (local Supabase; superseded, see below) |
+| Moderation backend: Edge Functions end-to-end | `deno test` against local stack | 15 / 15 pass (superseded, see below) |
 | App ↔ backend contract | reports signed by the app's `signReport`, verified by the backend's own parser and Ed25519 check | pass (report and block notice) |
 | Website | `pnpm site:build --check`, `pnpm site:links`, `pnpm site:test` | see `docs/WEBSITE.md` |
 | Typecheck | `pnpm typecheck` | clean |
@@ -44,4 +44,33 @@ Screenshots: `evidence/iPhone-17-Pro-launch.png`, `evidence/iPad-Air-11-inch-M3-
 ## Not tested here (needs owner or devices)
 
 - Real radios (Bluetooth, peer-to-peer Wi-Fi), interruptions, VoiceOver, Dynamic Type extremes on hardware — `PHYSICAL_DEVICE_TESTS.md`.
-- Hosted Supabase project, real email/ntfy alerts, admin sign-in against production — not deployed (no project yet).
+- Hosted Supabase project, real email/ntfy alerts, admin sign-in against production — not deployed (no project yet). (Since done: see the Neon section below.)
+
+## Moderation backend on Neon — build 13 (2026-12-15)
+
+| What | Command | Result |
+|---|---|---|
+| Function and shared code: unit tests | `pnpm --filter @airlink/neon-backend test:deno` | 30 / 30 pass |
+| Function: type-check (Node 24) | `pnpm --filter @airlink/neon-backend typecheck` | clean |
+| Legacy proxies and scripts: Deno lint + check | see `.github/workflows/moderation-backend.yml` | clean |
+| SQL/RLS/roles (pgTAP) on a fresh Neon branch from `ci-base` | `neon/tests/run-db-tests.sh` | 88 / 88 pass |
+| End to end over HTTPS on a fresh branch (Function, triggers' auth, Neon Auth, Data API RLS) | `neon/tests/run-e2e.sh` | 1 test, 15 / 15 steps pass |
+| A real scheduled trigger delivery (temporary per-minute trigger, test branch) | function logs + `alerts_sent` | alert claimed, trigger removed |
+| Data copied Supabase → Neon | per-table md5 of all rows | 5 / 5 tables identical, auth user id identical |
+| Production smoke test | `GET /`, `GET moderation-list` (signed, verifies), bad `POST` | 200, 200, 400 `invalid_reference` |
+| Admin page against a Neon branch (browser) | queue, evidence, "Mark in review" | works, audit rows written |
+| Legacy proxies (locally, Deno) | re-signed list verifies with the old key; HEAD; report errors and CORS | pass |
+| Workspace typecheck / all JS tests | `pnpm typecheck`, `pnpm test` | clean; core 649, games 912, db 37, acceptance 36, mobile 303 pass |
+| Lint / harness / demo | `pnpm lint`, `pnpm harness all`, `pnpm demo:build` | 0 errors; 0 FAIL; built |
+| Website | `pnpm site:build --check`, `pnpm site:links`, `pnpm site:test` | built; links ok; 123 pass, 3 skipped |
+| iOS Release build (simulator) | `xcodebuild -configuration Release -sdk iphonesimulator` | BUILD SUCCEEDED, `CFBundleVersion` 13, bundle id unchanged; `main.jsbundle` has the Neon URL and new list key, no Supabase string |
+| Cold start (database asleep after 5 min idle) | `GET moderation-list` | 200 in 3.0 s (then 0.9 s warm); app timeout is 15 s |
+
+Bluetooth, chat and games have no server code path, so the migration cannot
+change them; the acceptance suite (two simulated phones) and the mobile Jest
+suite still pass. Real radios still need two physical devices
+(`PHYSICAL_DEVICE_TESTS.md`).
+
+Not run here: a sign-in to the production admin page with a real emailed code
+(needs the owner's mailbox), real ntfy pushes from production (the topic is
+the owner's), and builds 11/12 on a phone against the deployed proxies.

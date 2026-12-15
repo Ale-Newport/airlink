@@ -3,17 +3,24 @@
 AirLink is peer-to-peer and works offline, but App Store guideline 1.2 requires
 that reports really reach the developer, that blocking notifies the developer,
 and that the developer acts on reports within 24 hours. This backend is the
-smallest thing that does that: one free Supabase project.
+smallest thing that does that: one free Neon project (`airlink`,
+`aws-eu-central-1`, Frankfurt). Until 2026-12-15 it ran on Supabase; see
+[MIGRATION_NEON.md](MIGRATION_NEON.md) for the move and for the legacy
+Supabase proxies that builds 11 and 12 still use.
+
+Nothing else in AirLink talks to a server: discovery, pairing, chat and games
+are Bluetooth only and work in airplane mode. The app only calls this backend
+when the user sends a report or a block notice, and to refresh the signed
+moderation list; both are optional and retried, never required to play.
 
 - [Architecture](#architecture)
-- [Why Supabase](#why-supabase)
 - [Owner setup, step by step](#owner-setup-step-by-step)
 - [API contract](#api-contract)
 - [Canonical JSON and signatures](#canonical-json-and-signatures)
 - [Data stored and retention](#data-stored-and-retention)
-- [Free-tier limits and the pause risk](#free-tier-limits-and-the-pause-risk)
+- [Free-plan limits and cold starts](#free-plan-limits-and-cold-starts)
 - [Honest limitations](#honest-limitations)
-- [Local development and tests](#local-development-and-tests)
+- [Tests](#tests)
 
 Day-to-day operation: [MODERATION_RUNBOOK.md](MODERATION_RUNBOOK.md).
 When something breaks: [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
@@ -21,178 +28,111 @@ When something breaks: [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
 ## Architecture
 
 ```
- AirLink app ──signed POST──▶ moderation-report ─┐            ┌─▶ Resend (email)
- website form ─unsigned POST─▶ (Edge Function)  ├─▶ Postgres ─┤
-                                                 │  (RLS)     └─▶ ntfy (push)
- AirLink app ◀── signed list ── moderation-list ◀┤
-                                                 │
- pg_cron (hourly) ── pg_net ──▶ moderation-alerts┘── 12h / 20h / 24h digests
- pg_cron (daily) ── purge_expired() (retention)
+ AirLink app ──signed POST──▶ Neon Function "moderation"  ┌─▶ Resend (email)
+ website form ─unsigned POST─▶  /functions/v1/moderation-report ─┐ ├─▶ ntfy (push)
+ AirLink app ◀── signed list ──  /functions/v1/moderation-list  ◀┤ │
+ Function Trigger (hourly) ──▶  /triggers/sla-alerts ────────────┼─┘ 12h / 20h / 24h digests
+ Function Trigger (daily)  ──▶  /triggers/retention              │
+                                       role airlink_api ─────────▼
+                                                          Postgres 17 (RLS)
+ Admin page (moderation/admin, static, GitHub Pages)              ▲
+   ── email code ──▶ Neon Auth ── JWT ──▶ Data API (PostgREST) ───┘
 
- Admin page (moderation/admin, static, GitHub Pages)
-   ── email code ──▶ Supabase Auth ── JWT ──▶ PostgREST (RLS + RPCs)
+ Builds 11/12 ──▶ Supabase Edge Functions (legacy proxies) ──▶ Neon Function
 ```
 
 | Piece | Where | What it does |
 |---|---|---|
-| `moderation-report` | `supabase/functions/moderation-report` | Validates, verifies the Ed25519 signature, rate-limits, stores (idempotent on `reference`), notifies. |
-| `moderation-list` | `supabase/functions/moderation-list` | Public, cacheable, signed list of active suspensions and bans. |
-| `moderation-alerts` | `supabase/functions/moderation-alerts` | Hourly SLA digest; needs the cron secret. |
-| Schema, RLS, RPCs | `supabase/migrations/*_moderation.sql` | Tables, row-level security, moderator RPCs, audit log, rate limits, retention. |
-| Schedules | `supabase/migrations/*_moderation_schedule.sql` | pg_cron jobs for alerts (hourly) and retention (daily). |
+| Function `moderation` | `neon/src/` (`index.ts` routes, `handlers.ts`, `db.ts`) | Node 24. Validates, verifies the Ed25519 signature, rate-limits, stores (idempotent on `reference`), notifies; serves the signed list; runs the SLA alerts and retention when a trigger calls it. |
+| Triggers | `neon/neon.ts` | `moderation-sla-alerts` (`5 * * * *`) and `moderation-retention` (`15 3 * * *`), authenticated with `parseTriggerDelivery`. |
+| Schema, RLS, RPCs | `neon/migrations/*.sql`, applied by `neon/scripts/migrate.sh` | Tables, row-level security, moderator RPCs, audit log, rate limits, retention. |
+| Neon Auth | branch `main` | Email one-time codes for the admin page. Sign-up is disabled; Google sign-in removed; trusted domain `https://ale-newport.github.io`. |
+| Data API | branch `main`, schema `public` | PostgREST for the admin page, created **without** default grants: only what the migration grants exists. |
 | Admin page | `moderation/admin/` | Queue, evidence, actions, audit trail, suspensions. No build step. |
+| Legacy proxies | `supabase/functions/moderation-{report,list}` | Only for builds 11 and 12. See MIGRATION_NEON.md. |
 
-Security model, in one paragraph: `anon` (the public key in the app and website)
-has **no** table access at all; the app and website only reach the database
-through the Edge Functions, which use the service role. A signed-in user who is
-not in `moderators` sees nothing (RLS). Moderators can read reports, suspensions
-and the audit log, but every write goes through a `SECURITY DEFINER` RPC
-(`set_report_status`, `suspend_peer`, `lift_suspension`, `add_note`) that checks
-`is_moderator()` and writes the audit row in the same transaction. The evidence
-columns (what the reporter wrote, the reported content, a web reporter's email)
-are not even granted to moderators: they are read through
-`get_report_evidence()`, which logs a `view_evidence` audit row. The audit log
-`moderation_actions` rejects `UPDATE`, `DELETE` and `TRUNCATE` with a trigger.
+Neon project `aged-grass-93789796`, branch `main` (`br-little-mouse-bhns7lx4`),
+Postgres 17, 0.25-0.5 CU, scale to zero after 5 minutes idle. The branch
+`ci-base` is an empty copy of `main` from before the schema existed: tests
+branch from it, so they never copy production rows.
 
-## Why Supabase
-
-One free project gives everything this needs, with no server to run:
-Postgres with row-level security (the access rules live next to the data),
-Edge Functions (Deno; WebCrypto has Ed25519 built in, so there are **no runtime
-dependencies**), Auth with email one-time codes for the admin page, `pg_cron` +
-`pg_net` for the SLA alerts and retention, and Vault for the one secret the
-database needs. EU regions are available. Everything is plain SQL and TypeScript,
-so leaving Supabase later means moving one Postgres database and three small
-functions.
+Security model, in one paragraph: the app and website reach the database only
+through the Function, which connects as `airlink_api`, a login whose only
+privilege is membership of `moderation_api`: it may execute `submit_report`,
+`moderation_list_entries`, `claim_sla_alerts` and
+`moderation_private.purge_expired`, and nothing else (no table access, no
+`BYPASSRLS`). Through the Data API, `anonymous` has **no** access at all. A
+signed-in user who is not in `moderators` sees nothing (RLS). Moderators can
+read reports, suspensions and the audit log, but every write goes through a
+`SECURITY DEFINER` RPC (`set_report_status`, `suspend_peer`, `lift_suspension`,
+`add_note`) that checks `is_moderator()` and writes the audit row in the same
+transaction. The evidence columns (what the reporter wrote, the reported
+content, a web reporter's email) are not even granted to moderators: they are
+read through `get_report_evidence()`, which logs a `view_evidence` audit row.
+The audit log `moderation_actions` rejects `UPDATE`, `DELETE` and `TRUNCATE`
+with a trigger. `auth.uid()` comes from `pg_session_jwt`, which reads the
+Neon Auth JWT exactly as PostgREST passes it, so the SQL is the same as it was
+on Supabase.
 
 ## Owner setup, step by step
 
-Done on 2026-12-10 for project `uanempajbragtsfacdol` (Free plan, EU). Every
-step is manual and is done once; keep this list for a rebuild. Commands run from the repository root. Keep every secret out of the
-repository, chat and screenshots.
+Done on 2026-12-15. Keep this list for a rebuild. Commands run from `neon/`
+unless stated. Keep every secret out of the repository, chat and screenshots;
+the production values live in `~/.config/airlink-neon/production.env` (mode
+600) and in the owner's password manager.
 
-1. **Create the project.** On supabase.com, sign in, create a new project on
-   the **Free** plan in an **EU region** (for example Frankfurt `eu-central-1`
-   or Paris `eu-west-3`; the privacy policy says the service is hosted in the
-   EU). Use a strong database password and keep it in your password manager.
-   Note the **project ref** (the `abcdefghijklmnop` in `https://abcdefghijklmnop.supabase.co`).
-
-2. **Link and push the schema.**
+1. **Project.** `neon projects create --name airlink --region-id aws-eu-central-1`
+   (Free plan; Frankfurt is Neon's only EU region and supports Functions).
+2. **Auth and Data API** on `main`:
    ```sh
-   supabase login                      # opens the browser once
-   supabase link --project-ref <ref>   # asks for the database password
-   supabase db push --remote           # applies supabase/migrations/*
+   neon neon-auth enable --project-id <id> --branch main
+   neon neon-auth domain add https://ale-newport.github.io --project-id <id> --branch main
+   neon neon-auth config email-password update --project-id <id> --branch main --disable-sign-up true
+   neon neon-auth oauth-provider delete --project-id <id> --branch main --provider-id google
+   neon data-api create --project-id <id> --branch main --database neondb --auth-provider neon_auth \
+     --no-add-default-grants --db-schemas public --db-max-rows 1000 --openapi-mode disabled
    ```
-   Newer CLIs target a local Docker stack by default: without `--remote`,
-   `db push` fails with "failed to connect to postgres … 127.0.0.1".
-   `db push` also enables `pg_cron` and `pg_net` and schedules both jobs.
-
-3. **Deploy the three functions.** `verify_jwt = false` is read from
-   `supabase/config.toml`; each function does its own checks.
+3. **Schema.** `DATABASE_URL=<owner direct URL> scripts/migrate.sh` (records
+   applied files in `moderation_private.schema_migrations`).
+4. **Function role**, in SQL as the owner (a role made with `neon roles create`
+   joins `neon_superuser` and bypasses RLS, so do not use the CLI for it):
+   ```sql
+   create role airlink_api login password '<openssl rand -hex 24>' connection limit 10;
+   grant moderation_api to airlink_api with inherit true, set false;
+   alter role airlink_api set statement_timeout = '10s';
+   ```
+   Its pooled URL (host `ep-…-pooler…`) is `MODERATION_DATABASE_URL`.
+5. **List-signing key.** `deno run scripts/generate-signing-key.ts` prints the
+   seed (secret, `MODERATION_LIST_SIGNING_KEY`) and the public key (goes in
+   `packages/config/src/services.ts` as `listPublicKey`). It writes nothing.
+6. **Secrets file** (`~/.config/airlink-neon/production.env`, outside the repo):
    ```sh
-   supabase functions deploy moderation-report
-   supabase functions deploy moderation-list
-   supabase functions deploy moderation-alerts
+   MODERATION_DATABASE_URL='<pooled airlink_api URL>'
+   MODERATION_LIST_SIGNING_KEY='<seed from step 5>'
+   RATE_LIMIT_SALT='<openssl rand -hex 32>'
+   NTFY_TOPIC_URL='https://ntfy.sh/<long-random-topic>'     # push alerts
+   # optional: NTFY_TOKEN, RESEND_API_KEY + MODERATION_ALERT_EMAIL (+ MODERATION_ALERT_FROM), MODERATION_ADMIN_URL
    ```
-   Then in the dashboard, Edge Functions → each function → Details, confirm
-   "Enforce JWT verification" is **off** (pass `--no-verify-jwt` to the deploy
-   command if it is not).
-
-4. **Generate the list-signing key.**
-   ```sh
-   deno run supabase/scripts/generate-signing-key.ts
-   ```
-   It prints `MODERATION_LIST_SIGNING_KEY=<seed>` (secret) and
-   `listPublicKey: '<public key>'` (public). It writes nothing to disk.
-
-5. **Set the function secrets.** Generate the random values with
-   `openssl rand -hex 32` (one per secret).
-   ```sh
-   supabase secrets set \
-     MODERATION_LIST_SIGNING_KEY=<seed from step 4> \
-     RATE_LIMIT_SALT=<random> \
-     MODERATION_CRON_SECRET=<random, at least 32 characters>
-   ```
-   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided to functions by
-   the platform; do not set them.
-
-6. **Notifications** (at least one; both is better).
-   - **Email via Resend** (free tier): create a Resend account with the address
-     that should receive alerts, create an API key with "sending access", then
-     ```sh
-     supabase secrets set RESEND_API_KEY=<key> MODERATION_ALERT_EMAIL=<that same address>
-     ```
-     The default sender `onboarding@resend.dev` can only send to the Resend
-     account's own address, which is exactly this use. To send from your own
-     domain later, verify it in Resend and set `MODERATION_ALERT_FROM="AirLink <alerts@yourdomain>"`.
-   - **Push via ntfy**: install the ntfy app, subscribe to a topic with a long
-     random name (anyone who knows a topic name on ntfy.sh can read it), then
-     ```sh
-     supabase secrets set NTFY_TOPIC_URL=https://ntfy.sh/<long-random-topic>
-     # optional, for a protected topic or a self-hosted server:
-     supabase secrets set NTFY_TOKEN=<access token>
-     ```
-   - Optional: `MODERATION_ADMIN_URL` if the admin page is not at
-     `https://ale-newport.github.io/airlink/moderation/admin/`.
    Messages contain only the reference, kind, category, received and due times
-   and a link to the admin page; never report text or names.
-
-7. **Schedule the SLA alerts** (the one manual SQL step). The cron job reads
-   the function URL and the cron secret from Vault. In the dashboard SQL editor:
-   ```sql
-   select vault.create_secret('https://<ref>.supabase.co/functions/v1/moderation-alerts', 'moderation_alerts_url');
-   select vault.create_secret('<same value as MODERATION_CRON_SECRET>', 'moderation_cron_secret');
+   and a link to the admin page; never report text or names. Optional values
+   left out of the file keep their deployed value (`onUndefined: 'skip'`).
+7. **Deploy** the Function and both triggers:
+   ```sh
+   neon deploy --project-id <id> --branch main --env ~/.config/airlink-neon/production.env --no-env-pull -y
    ```
-   Check it: `select moderation_private.call_alerts_function();` returns a
-   request id (not null), and a moment later
-   `select status_code, content from net._http_response order by id desc limit 1;`
-   shows `200` and `{"alerts":0}`.
-
-8. **Auth for the admin page.**
-   - Authentication → Sign In / Providers: **Email** enabled; **"Allow new users
-     to sign up" off** (moderators are created by you, nobody signs up).
-   - Authentication → **URL Configuration**: Site URL and one Redirect URL both
-     `https://ale-newport.github.io/airlink/moderation/admin/`.
-   - Email templates can only be edited once custom SMTP is set up. Without
-     it, the default Magic Link email carries a **link**, and the admin page
-     signs in from that link (it reads the session from the URL fragment and
-     removes it). With custom SMTP you can instead paste
-     `supabase/templates/magic_link.html` (subject "Your AirLink moderation
-     sign-in code"), which shows the 6-digit code the page also accepts.
-   - Optional: set the email OTP expiry to 600 seconds.
-   - The built-in email sender is heavily rate-limited (a few emails per hour)
-     and only delivers to the project team's addresses. That is enough for one
-     owner. For more moderators, configure custom SMTP (Resend offers SMTP).
-
-9. **Add yourself as a moderator.** Authentication → Users → Add user → create
-   a user with your email (auto-confirm). Then in the SQL editor:
+8. **Moderators.** Create the user in Neon Auth (Console → Auth → Users, or
+   `neon neon-auth user create --email <email> --name <name>`), then:
    ```sql
-   insert into public.moderators (user_id)
-   select id from auth.users where email = '<your email>';
+   insert into public.moderators (user_id) select id from neon_auth."user" where email = '<email>';
    ```
-   Remove a moderator with `delete from public.moderators where user_id = ...;`.
-
-10. **Point the app and website at it.** In `packages/config/src/services.ts`:
-    ```ts
-    moderation: {
-      url: 'https://<ref>.supabase.co',
-      anonKey: '<Project Settings → API Keys: the publishable key, sb_publishable_…>',
-      listPublicKey: '<listPublicKey from step 4>',
-    },
-    ```
-    These three are public values. Never put the service-role key, the signing
-    seed or any other secret there. Put the first two in
-    `moderation/admin/config.js` as well (the site build copies it unchanged).
-
-11. **Keepalive.** GitHub → repository Settings → Secrets and variables →
-    Actions → **Variables** → New variable `MODERATION_URL` =
-    `https://<ref>.supabase.co`. The `Moderation keepalive` workflow then
-    requests the list once a day. Run it once by hand (Actions → Moderation
-    keepalive → Run workflow) to check it answers 200.
-
-12. **Smoke test the live project.** Open the admin page, sign in with the
-    code, submit a test report from the website form, see it in the queue and
-    in your email/push, dismiss it with the reason "setup test".
+   They sign in on the admin page with a 6-digit code sent by Neon's shared
+   mail service (sender `auth@mail.myneon.app`; check spam the first time).
+9. **Point the app, website and admin page at it.** `packages/config/src/services.ts`
+   (`moderation.url` = the Function URL, `anonKey` = `''`, `listPublicKey`) and
+   `moderation/admin/config.js` (`authUrl`, `dataUrl`). All public values.
+10. **Smoke test.** Open the admin page, sign in with the code, submit a test
+    report from the website form, see it in the queue and in the push
+    notification, dismiss it with the reason "setup test".
 
 ## API contract
 
@@ -200,7 +140,7 @@ All bodies are JSON. Errors are `{"error":"<machine code>"}`.
 
 ### `POST /functions/v1/moderation-report`
 
-Headers: `apikey: <anon key>`, `Content-Type: application/json`. No user JWT.
+Headers: `Content-Type: application/json`. No key and no user JWT. (Builds 11 and 12 send a Supabase `apikey`; the legacy proxy accepts it, Neon ignores it.)
 
 **Signed form (the app).** Every field below is checked; unknown fields at any
 level are refused (`unknown_field`).
@@ -270,10 +210,11 @@ Only active entries (not lifted, `until` null or in the future), sorted by
 and should ignore a list whose `issuedAt` is older than the one it already has
 (so an old list cannot be replayed to undo a suspension).
 
-### `POST /functions/v1/moderation-alerts`
+### `POST /triggers/sla-alerts` and `POST /triggers/retention`
 
-For pg_cron only. Header `x-moderation-cron-secret: <MODERATION_CRON_SECRET>`;
-anything else gets 401. Each open or in-review report (not blocks: they have no
+For the Neon Function Triggers only: a request that is not a genuine trigger
+delivery (checked by `parseTriggerDelivery`) gets 401. The retention route runs
+`purge_expired()`. For the alerts: Each open or in-review report (not blocks: they have no
 deadline) gets at most one alert per threshold: 12h ("due in 12h"), 20h
 ("URGENT: due in 4h"), 24h ("OVERDUE"). The claimed level is stored in
 `reports.alerts_sent` in the same statement, so a run never repeats an alert.
@@ -296,7 +237,7 @@ the top-level `signature` field removed:
    Non-finite numbers are invalid. All numbers in this API are integers.
 5. Only the top-level `signature` is removed; nested fields are never removed.
 
-Reference implementation (`supabase/functions/_shared/canonical.ts`):
+Reference implementation (`neon/src/shared/canonical.ts`):
 
 ```ts
 function canonicalJson(value: unknown): string {
@@ -313,13 +254,13 @@ function canonicalJson(value: unknown): string {
 Ed25519 is RFC 8032 (pure Ed25519, not Ed25519ph). Keys and signatures are
 standard base64 with padding (44 and 88 characters).
 
-**Test vector:** `supabase/functions/_shared/canonical.test-vector.json` has a
+**Test vector:** `neon/src/shared/canonical.test-vector.json` has a
 report body, its canonical string, the test seed, public key, peer id
 derivation (full SHA-256, first 10 bytes, base32) and expected signature, plus
 the same for a moderation list. The seeds are the bytes `00..1f` and `40..5f`:
 TEST ONLY. The vector was cross-checked against the app's own crypto
 (`@noble/curves` via `packages/core`) and `peerIdFromIdentityKey`. Regenerate
-with `deno run --allow-write=supabase/functions/_shared supabase/scripts/make-test-vector.ts`.
+with `deno run --allow-write=neon/src/shared neon/scripts/make-test-vector.ts`.
 
 ## Data stored and retention
 
@@ -330,8 +271,8 @@ with `deno run --allow-write=supabase/functions/_shared supabase/scripts/make-te
 | Moderator actions (who, what, when, notes and reasons) | `moderation_actions` | append-only; deleted only by `purge_expired()`, together with the report or decision they are about |
 | Suspensions and bans | `suspensions` | while in force and one year after they are lifted or run out; bans in force are kept |
 | Salted hash of a web client's address | `rate_limits` | 24 hours |
-| Moderator emails | Supabase Auth | while they are moderators |
-| IP addresses | nowhere in this schema. Supabase keeps platform request logs for a short time (see their docs). | |
+| Moderator emails | Neon Auth (`neon_auth` schema) | while they are moderators |
+| IP addresses | nowhere in this schema. Neon keeps platform request logs for a short time (see their docs). | |
 
 Unresolved reports are never purged (they should never stay unresolved); the
 one exception is a block notice nobody resolved, deleted a year after it
@@ -342,77 +283,71 @@ with a new migration and update the privacy policy
 (`packages/config/src/legal/`). Notifications to Resend and ntfy carry only
 the reference, kind, category and times.
 
-## Free-tier limits and the pause risk
+## Free-plan limits and cold starts
 
-At the time of writing (check supabase.com/pricing, resend.com/pricing):
-Supabase Free gives 500 MB of database, 500,000 Edge Function invocations a
-month, 50,000 monthly auth users and 2 free projects per account. A report row
-is at most a few KB, and the rate limits cap growth at about 250 reports an
-hour even under attack. Resend Free sends 100 emails a day and 3,000 a month:
-a flood can exhaust it (reports are still stored; see INCIDENT_RESPONSE.md).
+At the time of writing (check neon.com/pricing): the Free plan gives 100
+CU-hours of compute per project per month, 0.5 GB of storage, 5 GB of egress,
+and for Functions 1M invocations and 10 active capacity-hours a month. Nothing
+here can create a charge: the account has no paid plan and no payment method
+is needed for any of it.
 
-**Pause after inactivity.** Supabase pauses free projects after about a week
-without activity. A paused project answers nothing: reports fail (the app
-should keep and retry them) and no alerts go out. The `Moderation keepalive`
-workflow requests the list daily, which queries the database. Two caveats:
-Supabase does not publish exactly what counts as activity, so check the
-dashboard for pause warnings anyway; and GitHub disables scheduled workflows in
-a repository with no activity for 60 days (it emails you first; re-enable it
-in the Actions tab). If the project is paused, restore it from the dashboard.
-For an app in production with real users, the Pro plan removes the pause.
+The database scales to zero after 5 minutes without queries. The hourly SLA
+trigger wakes it for one small query (about 24 x 5 minutes x 0.25 CU, roughly
+10-15 CU-hours a month), the daily retention trigger once more, and real
+reports and list downloads add a little. Nothing polls it otherwise: there is
+no keepalive for Neon, and none is needed, because a Neon project is never
+paused. A request that finds the compute asleep waits for it to start (about a
+second or two; the app's timeout is 15 seconds and every report is retried
+with the same reference).
+
+The Data API and Neon Auth count towards the same limits. Neon Auth's shared
+mail sender is rate-limited, which is enough for a few moderators.
 
 ## Honest limitations
 
 - **Offline phones.** A phone with no internet cannot send a report or block
-  notification until it is back online. The app should keep it and resend it
-  with the same `reference` (the endpoint is idempotent).
+  notification until it is back online. The app keeps it and resends it with
+  the same `reference` (the endpoint is idempotent).
 - **Suspensions are eventually consistent.** A suspension reaches a device
-  only when that device next downloads the list (or, later, receives it from a
-  peer; the signature makes that safe). Two phones that stay offline can keep
-  talking.
+  only when that device next downloads the list. Two phones that stay offline
+  can keep talking.
 - **Identity is a key pair.** Someone who wipes the app's identity gets a new
   `peerId` and is not suspended any more. There are no accounts, phone numbers
   or device ids to ban instead, by design.
 - **Evidence is the reporter's word.** The reported text comes from the
-  reporter's device, signed by the reporter, not by the person reported. Weigh
-  it accordingly (see the runbook).
-- **Rate limits by address are best effort.** The web limit uses the first
-  `x-forwarded-for` address; a determined sender can rotate addresses, so
-  there are also global ceilings (50 web and 200 signed reports per hour), and
-  identities are free to create, so the per-reporter limit alone does not stop
-  a flood.
+  reporter's device, signed by the reporter, not by the person reported.
+- **Rate limits by address are best effort.** The web limit uses the client
+  address Neon puts in `x-forwarded-for` (a client cannot forge it there); a
+  determined sender can rotate addresses, so there are also global ceilings
+  (50 web and 200 signed reports per hour).
 - **The database owner is all-powerful.** The append-only trigger stops
-  moderators, the API and mistakes; the project owner (or a leaked database
+  moderators, the API and mistakes; the project owner (or a leaked owner
   password) can still change the schema.
-- **CORS was not tested end to end locally**: the local API gateway answers
-  preflights itself. The function's own CORS headers are unit-tested.
-- The functions were tested on the local Supabase stack (CLI 3.5, Edge Runtime
-  1.80, Postgres 17), not on a hosted project, since none exists yet.
+- **Builds 11 and 12** still call the Supabase project, which forwards to Neon.
+  If Supabase is paused or deleted, those builds cannot send reports or fetch
+  the list (they keep working offline). See MIGRATION_NEON.md.
 
-## Local development and tests
-
-The local stack uses `project_id = "airlink"` and ports 55420-55429/55483, so it
-runs beside other local Supabase projects; studio, storage, realtime, analytics
-and the mail catcher are off.
+## Tests
 
 ```sh
-# Unit tests (no Docker): canonical JSON, test vector, schema, rate-limit keys, CORS, notifications
-deno test --allow-env supabase/tests/unit/
+# Unit tests (no network): canonical JSON, test vector, schema, rate-limit keys,
+# CORS, notifications, and the Function's handlers against a fake database
+pnpm --filter @airlink/neon-backend test:deno
+pnpm --filter @airlink/neon-backend typecheck
 
-# Database tests (pgTAP): RLS, RPCs, audit log, rate limits, SLA claims, retention
-supabase start --workdir .        # or `supabase db start` for Postgres only
-supabase test db --workdir .
-supabase db lint --workdir . --fail-on warning
+# Database tests (pgTAP, 88 assertions): RLS, RPCs, audit log, rate limits,
+# SLA claims, retention, role privileges. Creates a branch from ci-base,
+# migrates it, runs neon/tests/moderation.test.sql, deletes the branch.
+neon/tests/run-db-tests.sh
 
-# End to end, against the local stack with throwaway secrets (resets the local
-# airlink database, serves the functions, runs supabase/tests/e2e.ts, stops the stack)
-supabase/tests/run-e2e.sh          # KEEP_STACK=1 to leave it running
-
-supabase stop --workdir .
+# End to end over HTTPS: the same kind of branch, plus a throwaway airlink_api
+# login and Function deploy (with its triggers), Neon Auth sign-in, Data API
+# RLS checks, signed reports, the signed list and forged trigger deliveries.
+neon/tests/run-e2e.sh
 ```
 
-The e2e run writes fake secrets to `supabase/functions/.env.local` (ignored by
-git) and runs a mock ntfy server on port 55498 to check that notifications
-arrive and never contain report text. CI (`.github/workflows/moderation-backend.yml`)
-runs the unit tests, type-checks everything, and runs the pgTAP tests and lint
-on a Postgres-only local stack.
+Both scripts need an authenticated Neon CLI and delete their branch on exit
+(the branch also expires after 2 hours). CI (`.github/workflows/moderation-backend.yml`)
+runs the unit tests, lint and type checks on every push, and the pgTAP suite
+when the repository secret `NEON_API_KEY` is set (the end-to-end run is a
+manual `workflow_dispatch` option).

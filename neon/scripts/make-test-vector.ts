@@ -1,14 +1,14 @@
 /**
- * Regenerates supabase/functions/_shared/canonical.test-vector.json, the
+ * Regenerates neon/src/shared/canonical.test-vector.json, the
  * reference the app's implementation is checked against. Ed25519 is
  * deterministic, so the output never changes unless the inputs below do.
  *
- *   deno run --allow-write=supabase/functions/_shared supabase/scripts/make-test-vector.ts
+ *   deno run --allow-write=neon/src/shared neon/scripts/make-test-vector.ts
  *
  * The seeds are well-known TEST values (bytes 0..31, 32..63, 64..95). Never use them for anything real.
  */
-import { canonicalJson } from '../functions/_shared/canonical.ts';
-import { peerIdFromPublicKey, sha256, signerFromSeed, toBase64, toHex } from '../functions/_shared/crypto.ts';
+import { canonicalJson } from '../src/shared/canonical.ts';
+import { peerIdFromPublicKey, sha256, signerFromSeed, toBase64, toHex } from '../src/shared/crypto.ts';
 
 const seedOf = (start: number) => new Uint8Array(32).map((_, i) => start + i);
 const reporterSeed = seedOf(0);
@@ -49,7 +49,7 @@ const listSignature = toBase64(await lister.sign(new TextEncoder().encode(listCa
 
 const vector = {
   comment:
-    'Reference vector for AirLink moderation signatures. TEST KEYS ONLY. Spec: docs/moderation/BACKEND.md. Regenerate with supabase/scripts/make-test-vector.ts.',
+    'Reference vector for AirLink moderation signatures. TEST KEYS ONLY. Spec: docs/moderation/BACKEND.md. Regenerate with neon/scripts/make-test-vector.ts.',
   peerId: {
     comment: 'peerId = Crockford base32 (upper case, no padding) of the first 10 bytes of SHA-256(utf8("AirLink-v1-peer-id") || publicKey)',
     testSeedHex: toHex(reporterSeed),
@@ -74,6 +74,6 @@ const vector = {
   },
 };
 
-const out = new URL('../functions/_shared/canonical.test-vector.json', import.meta.url);
+const out = new URL('../src/shared/canonical.test-vector.json', import.meta.url);
 await Deno.writeTextFile(out, JSON.stringify(vector, null, 2) + '\n');
 console.log(`wrote ${out.pathname}`);

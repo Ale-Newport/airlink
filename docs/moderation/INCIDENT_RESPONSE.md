@@ -10,49 +10,58 @@ affected report in the admin page.
 
 ## 1. Backend down
 
-Symptoms: the admin page cannot load, the keepalive workflow fails, the app
-cannot send reports, no alerts arrive.
+Symptoms: the admin page cannot load, the app cannot send reports, no alerts
+arrive.
 
-1. Check the Supabase status page and the project dashboard.
-2. **Paused project** (free tier, inactivity): restore it from the dashboard.
-   Then check the keepalive workflow is enabled (GitHub disables scheduled
-   workflows after 60 days without repository activity) and that the
-   `MODERATION_URL` variable is right.
-3. **Function errors**: Edge Functions → the function → Logs. Logs contain
-   only references, categories and error codes. Typical causes:
-   `not_configured` (a secret is missing: `supabase secrets list`),
-   `storage_failed` (database unreachable or a migration missing:
-   `supabase db push`).
-4. **Database full** (500 MB): see section 3 (most likely a flood); delete
-   nothing from `moderation_actions` (it is append-only by design).
+1. Check neonstatus.com and the project in the Neon Console
+   (project `airlink`, branch `main`). Free-plan limits reached (compute hours,
+   storage) show there.
+2. **Function errors**: `neon logs query --project-id aged-grass-93789796 --branch main --source function --since 6h`
+   (or Console → Functions → moderation → Logs). Logs contain only references,
+   categories and error codes. Typical causes: `not_configured` (a secret is
+   missing: redeploy with the env file, BACKEND.md step 7), `storage_failed`
+   (database unreachable, the `airlink_api` password changed, or a migration
+   missing: `neon/scripts/migrate.sh`).
+3. **Builds 11 and 12 only** (the legacy Supabase proxies): if the
+   `Moderation keepalive` workflow fails, check the Supabase dashboard for a
+   paused project and restore it; check the workflow is still enabled (GitHub
+   disables scheduled workflows after 60 days without repository activity).
+4. **Database full** (0.5 GB on the Free plan): see section 3 (most likely a
+   flood); delete nothing from `moderation_actions` (it is append-only by design).
 5. While it is down, reports wait on the phones and are resent with the same
    reference (safe: the endpoint is idempotent). Afterwards, check the queue:
    the deadlines count from when the server **received** each report.
-6. Alerts missed? Run `select moderation_private.call_alerts_function();` in
-   the SQL editor and check the queue by hand.
+6. Alerts missed? Check the trigger runs in the function logs (each run logs
+   `moderation-alerts: N alert(s)`) and check the queue by hand.
 
 ## 2. Key or secret leak
 
 | What leaked | Severity | What to do |
 |---|---|---|
-| **anon / publishable key** | Low: it is public by design and has no table access | Nothing urgent. Rotating it needs an app update, so only rotate if it is being abused (and then also add rate limits in the dashboard). |
-| **service-role / secret key** | **Critical**: full database access | Immediately: Project Settings → API keys → roll/revoke the secret key (or, for legacy JWT keys, generate a new JWT secret, which also invalidates the anon key and every session). Functions get the new key automatically; redeploy them to be sure. If the anon key changed, update `packages/config/src/services.ts` and ship app and site updates. Then treat it as a possible breach (section 4): review `moderation_actions`, `suspensions` and recent `reports` for changes you did not make. |
-| **Database password** | **Critical** | Project Settings → Database → reset the password. Then as above. |
+| **`MODERATION_DATABASE_URL`** (the `airlink_api` password) | Medium: it can only run the four API functions (submit a report, read the public list, claim alerts, purge expired data), never read reports | `alter role airlink_api password '<new>'` as the owner, update the env file, redeploy (BACKEND.md step 7). |
+| **Owner connection string / `neondb_owner` password** | **Critical**: full database access | Immediately: Console → Branches → main → Roles → `neondb_owner` → Reset password (or `neon roles reset-password`). Update `~/.config/airlink-neon/owner.env`. Then treat it as a possible breach (section 4): review `moderation_actions`, `suspensions` and recent `reports` for changes you did not make. |
+| **Neon API key** | **Critical**: control of the whole account | Revoke it in Console → Account settings → API keys, create a new one only if needed, check the project for branches, roles or functions you did not create. |
+| **Supabase secret key or database password** (legacy) | High for the old copy of the data (frozen on 2026-12-15) | Roll it in the Supabase dashboard (Project Settings → API keys / Database). The proxies get the new key automatically. |
 | **`MODERATION_LIST_SIGNING_KEY`** | High: someone could forge suspension lists | See [signing key rotation](#signing-key-rotation). |
-| **`MODERATION_CRON_SECRET`** | Low: lets someone trigger alert digests | New value: `supabase secrets set MODERATION_CRON_SECRET=<new>` and in SQL `select vault.update_secret((select id from vault.secrets where name = 'moderation_cron_secret'), '<new>');` |
-| **`RATE_LIMIT_SALT`** | Low | Set a new random value. Effect: web rate-limit counters restart. |
-| **`RESEND_API_KEY`** | Medium: someone can send email as your Resend account | Revoke it in Resend, create a new one, `supabase secrets set RESEND_API_KEY=<new>`. |
+| **`RATE_LIMIT_SALT`** | Low | Set a new random value in the env file and redeploy. Effect: web rate-limit counters restart. |
+| **`RESEND_API_KEY`** | Medium: someone can send email as your Resend account | Revoke it in Resend, create a new one, put it in the env file and redeploy. |
 | **ntfy topic / token** | Medium: someone can read alert pushes (references and categories only) | Pick a new random topic (and token), update `NTFY_TOPIC_URL`/`NTFY_TOKEN`, resubscribe the phone. |
-| **A moderator's mailbox** | High: email codes give admin access | Remove them from `moderators` at once; Authentication → Users → sign them out / delete; review their recent actions in `moderation_actions`. |
+| **A moderator's mailbox** | High: email codes give admin access | Remove them from `moderators` at once; Neon Console → Auth → Users → delete the user (ends their sessions); review their recent actions in `moderation_actions`. |
 
 ### Signing key rotation
 
 The app trusts exactly one list key, `services.moderation.listPublicKey`,
 compiled into the app. Effects of rotating:
 
-1. `deno run supabase/scripts/generate-signing-key.ts` → new seed and public key.
-2. `supabase secrets set MODERATION_LIST_SIGNING_KEY=<new seed>`. From now on
-   lists are signed with the new key.
+1. `deno run neon/scripts/generate-signing-key.ts` → new seed and public key.
+2. Put the new seed in the env file as `MODERATION_LIST_SIGNING_KEY` and
+   redeploy (BACKEND.md step 7). From now on lists are signed with the new key.
+   Also update `NEON_LIST_PUBLIC_KEY` in `supabase/functions/_shared/neon.ts`
+   and redeploy the legacy proxies, or they refuse the new list (502) and
+   builds 11 and 12 keep their last good list.
+   (The old key builds 11 and 12 trust is the Supabase secret
+   `MODERATION_LIST_SIGNING_KEY`; if that one leaks, `supabase secrets set` a
+   new one: those builds then keep their last list, which fails closed.)
 3. Installed apps still expect the old key, so they **reject** new lists and
    keep their last good list (they fail closed: no new suspensions reach them,
    none are lost). Ship an app update with the new `listPublicKey` as fast as
@@ -78,9 +87,10 @@ Requests over a limit get 429 and are not stored or notified.
 
 1. Find the pattern in the admin page (subject history, reporter peer ids,
    categories). Do **not** dismiss genuine reports caught in the wave.
-2. **Website form being abused:** switch it off at once with
-   `supabase secrets unset RATE_LIMIT_SALT` (web reports then get 503
-   `not_configured`; the app is unaffected). Put it back when calm.
+2. **Website form being abused:** switch it off at once: add
+   `WEB_FORM_DISABLED=1` to the env file and redeploy (BACKEND.md step 7).
+   Web reports then get 503 `not_configured`; the app is unaffected. Put it
+   back with `WEB_FORM_DISABLED=0` when calm.
 3. **Fake reports against one person** (from many new identities): dismiss
    them with "spam wave, no violation" and note it on the subject. Do not
    suspend the victim.
@@ -102,7 +112,7 @@ Requests over a limit get 429 and are not stored or notified.
    ```
 6. If email notifications ran out (Resend quota), rely on the admin page and
    ntfy until the next day; consider a paid Resend tier if it happens twice.
-7. If the database is filling up, contact Supabase support or upgrade
+7. If the database is filling up, contact Neon support or upgrade
    temporarily rather than deleting evidence.
 
 ## 4. Data breach (personal data exposed or possibly exposed)
@@ -114,7 +124,8 @@ emails, moderator emails.
    moderator, and take the admin page offline if it is involved.
 2. **Assess**: what data, whose, how many, since when, is it still exposed?
    `moderation_actions` shows every evidence view and decision (with actor);
-   Supabase logs show API access for a limited period, so look early.
+   Neon function logs and the Console's monitoring show access for a limited
+   period, so look early.
 3. **GDPR**: if the breach is likely to put people's rights at risk, the
    controller must notify the competent supervisory authority **within 72
    hours of becoming aware of it**, and tell affected people without undue
@@ -122,7 +133,8 @@ emails, moderator emails.
    breach and the reasoning. Controller: **[LEGAL ENTITY NAME]**; supervisory
    authority: **[AUTHORITY FOR YOUR COUNTRY]**; privacy contact:
    **[PRIVACY CONTACT EMAIL]**. Get legal advice: **[LEGAL ADVISER]**.
-4. **Tell Supabase** if their platform was involved (support ticket).
+4. **Tell Neon** (or Supabase, for the legacy copy) if their platform was
+   involved (support ticket).
 5. **Fix and review**: how did it happen, what prevents it next time; update
    this document.
 
@@ -133,10 +145,10 @@ emails, moderator emails.
    delivered", "backend down").
 3. Find the cause: were alerts sent? (`select reference, alerts_sent from
    public.reports where reference = 'AL-...';` 3 means the overdue alert was
-   claimed; then check the Resend dashboard and ntfy app.) Is the cron job
-   running? (`select * from cron.job_run_details order by start_time desc limit 10;`
-   and `select * from net._http_response order by id desc limit 5;`)
-4. Fix it: a second moderator, an extra notification channel, or repaired
-   Vault secrets (BACKEND.md step 7).
+   claimed; then check the Resend dashboard and ntfy app.) Is the trigger
+   running? (`neon logs query --project-id aged-grass-93789796 --branch main --source function --since 24h`
+   should show one `moderation-alerts:` line an hour.)
+4. Fix it: a second moderator, an extra notification channel, or a missing
+   notification secret (BACKEND.md step 6).
 5. If App Review asks, answer factually: what happened, when the report was
    handled, what changed so it does not happen again.

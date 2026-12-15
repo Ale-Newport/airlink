@@ -27,7 +27,8 @@ native/airlink-transport   The RN library package holding the radios
   ├── ios/                 Swift: CoreBluetooth, Network.framework, hotspot join
   └── android/             Kotlin: BLE, NSD + TCP, Wi-Fi Direct, local-only hotspot
 
-supabase/                  Moderation backend: Postgres schema + RLS, Edge Functions, tests
+neon/                      Moderation backend (Neon): Postgres schema + RLS, Function, triggers, tests
+supabase/                  Legacy proxies for builds 11 and 12 (forward to Neon)
 moderation/admin/          Static moderation console, published with the website
 site/                      The official website (GitHub Pages), game index, demo
 docs/ · scripts/           documentation and the build + harness tooling
@@ -235,10 +236,10 @@ phone ── on-device ──▶ packages/core/safety   filter (EN/ES), flood gu
   │                                           report queue, suspension list
   │  signed report / block notice (Ed25519, canonical JSON), HTTPS
   ▼
-Supabase Edge Functions ── moderation-report   verify signature, rate-limit, queue
-                        ── moderation-list     signed list of suspended IDs
-                        ── moderation-alerts   cron: 24-hour SLA reminders
-Postgres (RLS) ◀── moderation/admin  email-code sign-in, staff only, audit log
+Neon Function "moderation" ── moderation-report   verify signature, rate-limit, queue
+ (Frankfurt, scale to zero) ── moderation-list     signed list of suspended IDs
+                            ── /triggers/*        hourly SLA reminders, daily retention
+Postgres (RLS) ◀── Data API ◀── moderation/admin  Neon Auth email code, staff only, audit log
 ```
 
 - **Identity, not names.** Blocks, reports and suspensions key on the peer id

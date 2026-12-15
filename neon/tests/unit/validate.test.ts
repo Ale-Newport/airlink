@@ -1,7 +1,7 @@
 // deno-lint-ignore-file no-explicit-any -- tests mutate an untyped JSON body on purpose
 import assert from 'node:assert/strict';
-import { checkCreatedAt, MAX_AGE_MS, parseSignedReport, parseWebReport, REFERENCE_RE } from '../../functions/_shared/validate.ts';
-import vector from '../../functions/_shared/canonical.test-vector.json' with { type: 'json' };
+import { checkCreatedAt, MAX_AGE_MS, parseSignedReport, parseWebReport, REFERENCE_RE } from '../../src/shared/validate.ts';
+import vector from '../../src/shared/canonical.test-vector.json' with { type: 'json' };
 
 const valid = () => structuredClone(vector.report.body) as Record<string, any>;
 const code = (r: { ok: boolean; code?: string }) => (r.ok ? 'ok' : r.code);

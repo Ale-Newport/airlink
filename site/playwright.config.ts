@@ -30,7 +30,7 @@ export default defineConfig({
   webServer: [
     { command: 'node site/serve.mjs', cwd: '..', port: 4321, env: { PORT: '4321' }, reuseExistingServer: !process.env.CI },
     variant('released', { appleId: '6700000000', released: true }, 4322),
-    variant('moderation', { moderationUrl: 'https://moderation.example.test', moderationAnonKey: 'test-anon-key' }, 4323),
+    variant('moderation', { moderationUrl: 'https://moderation.example.test', moderationAnonKey: '' }, 4323),
     variant('unmoderated', { moderationUrl: '', moderationAnonKey: '' }, 4324),
   ],
   projects: [

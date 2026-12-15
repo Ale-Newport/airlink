@@ -4,18 +4,26 @@ on:
   push:
     branches: ["**"]
     paths:
+      - "neon/**"
       - "supabase/**"
       - "moderation/**"
       - ".github/workflows/moderation-backend.yml"
   pull_request:
     paths:
+      - "neon/**"
       - "supabase/**"
       - "moderation/**"
       - ".github/workflows/moderation-backend.yml"
   workflow_dispatch:
+    inputs:
+      e2e:
+        description: "Also deploy to a throwaway Neon branch and run the end-to-end suite"
+        type: boolean
+        default: false
 
-# Read-only. Nothing here talks to the hosted project: every test runs against
-# code or a throwaway local database.
+# Read-only. The code job talks to nothing. The Neon job only ever touches
+# throwaway branches made from the empty `ci-base` branch (never main), and
+# only when the repository secret NEON_API_KEY is set.
 permissions:
   contents: read
 
@@ -24,46 +32,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  functions:
-    name: Edge Functions (lint, type-check, unit tests)
+  code:
+    name: Neon Function and legacy proxies (lint, type-check, unit tests)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      # The functions use Deno's own imports. Without this, Deno reads the
-      # workspace's package.json and wants a node_modules this job never installs.
-      DENO_NO_PACKAGE_JSON: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       # The repository allows only GitHub-owned and a few listed actions, so
       # Deno comes from its official npm package (denoland/deno), pinned.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+          cache: pnpm
       - run: npm install --global deno@2.9.6
-      - run: deno lint supabase/
-      - run: deno check supabase/functions/*/index.ts supabase/scripts/*.ts supabase/tests/e2e.ts
-      - run: deno test --allow-env supabase/tests/unit/
+      - run: pnpm install --frozen-lockfile --filter @airlink/neon-backend
+      - name: Type-check the Neon Function (Node 24)
+        run: pnpm --filter @airlink/neon-backend typecheck
+      - name: Deno lint, check and unit tests
+        env:
+          # The legacy proxies and tests use Deno's own imports.
+          DENO_NO_PACKAGE_JSON: "1"
+        run: |
+          deno lint supabase/ neon/
+          deno check supabase/functions/*/index.ts neon/scripts/*.ts neon/tests/e2e.ts
+          deno test --allow-env neon/tests/unit/
       - name: Admin page parses
         run: node --check moderation/admin/app.js && node --check moderation/admin/config.js
 
-  database:
-    name: Database (migrations, pgTAP, lint)
+  neon:
+    name: Database (migrations, pgTAP) on a throwaway Neon branch
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: gate
+        run: |
+          if [ -z "${NEON_API_KEY}" ]; then
+            echo "::notice::NEON_API_KEY is not set; skipping the Neon branch tests (run neon/tests/run-db-tests.sh locally)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The Supabase CLI from its official npm package (supabase/cli), pinned.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - run: npm install --global supabase@3.5.0
-      # Postgres only (no API, auth or functions): applies the migrations.
-      - run: supabase db start
-      - run: supabase test db
-      - run: supabase db lint --fail-on warning
-      - if: always()
-        run: supabase stop --no-backup
+          cache: pnpm
+      # The Neon CLI and Deno from their official npm packages, pinned.
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npm install --global neon@9.16.2 deno@2.9.6
+      - if: steps.gate.outputs.enabled == 'true'
+        run: neon/tests/run-db-tests.sh
+      - if: steps.gate.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && inputs.e2e
+        run: pnpm install --frozen-lockfile --filter @airlink/neon-backend && neon/tests/run-e2e.sh

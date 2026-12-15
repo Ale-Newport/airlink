@@ -1,11 +1,15 @@
 name: Moderation keepalive
 
-# Supabase pauses a free-tier project after about a week without activity. One
-# request a day to the public, read-only moderation list (which queries the
-# database) keeps it awake. Set the repository variable MODERATION_URL to the
-# project URL (https://<ref>.supabase.co); until then this job only logs a notice.
-# GitHub disables scheduled workflows after 60 days without repository activity:
-# see docs/moderation/BACKEND.md.
+# LEGACY. Builds 11 and 12 still call the Supabase project's moderation-report
+# and moderation-list functions, which now forward to Neon (see
+# docs/moderation/MIGRATION_NEON.md). Supabase pauses a free project after
+# about a week without activity, so once a day this sends a HEAD request to
+# moderation-list: it runs one tiny query on the Supabase database and does NOT
+# wake the Neon database, which scales to zero and needs no keepalive.
+# The repository variable MODERATION_URL is the Supabase project URL
+# (https://<ref>.supabase.co); unset it, and delete this workflow, once the
+# Supabase project is retired.
+# GitHub disables scheduled workflows after 60 days without repository activity.
 
 on:
   schedule:
@@ -20,15 +24,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: GET the moderation list
+      - name: HEAD the legacy moderation list
         env:
           MODERATION_URL: ${{ vars.MODERATION_URL }}
         run: |
           if [ -z "${MODERATION_URL}" ]; then
-            echo "::notice::MODERATION_URL is not set; nothing to keep alive yet."
+            echo "::notice::MODERATION_URL is not set; nothing to keep alive."
             exit 0
           fi
-          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 --retry 3 --retry-all-errors \
+          status=$(curl -sS -I -o /dev/null -w '%{http_code}' --max-time 30 --retry 3 --retry-all-errors \
             "${MODERATION_URL%/}/functions/v1/moderation-list")
           echo "moderation-list answered HTTP ${status}"
           [ "${status}" = "200" ] || { echo "::error::moderation-list returned HTTP ${status}"; exit 1; }

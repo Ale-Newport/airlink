@@ -2,10 +2,10 @@
  * The only online services AirLink ever talks to, and their public client keys.
  *
  * Everything here is a PUBLIC value designed to ship inside an app or a web
- * page: a Supabase project URL and anon key (row-level security does the
- * protecting). AirLink has no analytics and no crash-reporting service.
- * No secret, token or service-role key belongs in this file or in this
- * repository - those live in the Supabase project's secrets and in CI secrets.
+ * page: the moderation API's URL and the key that verifies its signed list.
+ * AirLink has no analytics and no crash-reporting service. No secret, token,
+ * database URL or signing seed belongs in this file or in this repository -
+ * those live in the Neon Function's environment.
  *
  * An empty value switches that service off. The app is built to work with
  * them empty: chat, games and transfers never need the internet, and nothing
@@ -14,20 +14,23 @@
  */
 export const services = {
   /**
-   * The moderation backend (Supabase): receives safety reports and block
+   * The moderation backend (a Neon Function next to a Neon Postgres database,
+   * docs/moderation/BACKEND.md): receives safety reports and block
    * notifications, and publishes the signed list of suspended identities.
+   * Builds 11 and 12 used a Supabase project instead; it now forwards to this
+   * same backend (docs/moderation/MIGRATION_NEON.md).
    */
   moderation: {
-    /** e.g. https://abcdefghijklmnop.supabase.co */
-    url: 'https://uanempajbragtsfacdol.supabase.co',
-    /** The project's anon (public) key. */
-    anonKey: 'sb_publishable_0DZikK74Zmu5xfKCzXpHXg_aidu-u9h',
+    /** Base URL; the app calls `${url}/functions/v1/moderation-report|list`. */
+    url: 'https://br-little-mouse-bhns7lx4-moderation.compute.c-10.eu-central-1.aws.neon.tech',
+    /** Sent as an `apikey` header when set. Supabase needed one; Neon does not. */
+    anonKey: '',
     /**
      * Base64 Ed25519 public key that signs the suspension list. The app
      * refuses a list this key did not sign, so the list can be trusted from
      * any source.
      */
-    listPublicKey: 'WhevcG9VYVM++CaDhH6ApwLWAJVwn+M48jK5MCbEhgA=',
+    listPublicKey: 'jtY8CvYqjWu4Z/qBqhyHpiues0hMgMUPlr7rHx7t0io=',
   },
 } as const;
 

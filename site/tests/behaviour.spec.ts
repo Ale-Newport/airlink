@@ -131,7 +131,7 @@ test('the web form posts the right JSON and shows the reference only after 201',
   expect(body.reference).toMatch(REFERENCE);
   expect(shown).toBe(body.reference);
   expect(bodies[0]?.reference).toBe(body.reference); // a retry keeps the same reference
-  expect(headers[1]?.apikey).toBe('test-anon-key');
+  expect(headers[1]?.apikey).toBeUndefined(); // the Neon backend takes no apikey
   expect(headers[1]?.['content-type']).toBe('application/json');
 });
 

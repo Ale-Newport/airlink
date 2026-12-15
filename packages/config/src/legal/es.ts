@@ -1,6 +1,8 @@
 import type { LegalDocument } from './types.js';
 
 const UPDATED = '2026-12-09';
+/** The privacy policy changed on its own (new hosting provider); the Terms did not. */
+const PRIVACY_UPDATED = '2026-12-15';
 const EMAIL = 'airlinkapp.support@gmail.com';
 
 export const termsEs: LegalDocument = {
@@ -165,7 +167,7 @@ export const privacyEs: LegalDocument = {
   title: 'Política de privacidad',
   summary:
     'AirLink no tiene cuentas ni servidores para tus conversaciones. Lo que envías va directamente a la persona que eliges. Solo recibimos datos cuando denuncias o bloqueas a alguien. No hay analítica, ni informes de fallos, ni publicidad, ni seguimiento.',
-  updated: UPDATED,
+  updated: PRIVACY_UPDATED,
   sections: [
     {
       heading: '1. Responsable',
@@ -220,7 +222,8 @@ export const privacyEs: LegalDocument = {
     {
       heading: '7. Quién trata datos por nosotros',
       body: [
-        '- Supabase (servicio de moderación: denuncias, decisiones, lista de suspensiones), alojado en la Unión Europea.',
+        '- Neon (servicio de moderación: denuncias, decisiones, lista de suspensiones, acceso de moderadores), alojado en Fráncfort, Alemania (Unión Europea).',
+        '- Supabase, solo para versiones de prueba antiguas de la app (compilaciones 11 y 12), que aún envían las denuncias a través de él: las reenvía a Neon sin guardarlas, y conserva una copia de seguridad de los datos de moderación anteriores al 15 de diciembre de 2026 hasta que se cierre. Está alojado en Londres, Reino Unido, un país con decisión de adecuación de la UE.',
         'Solo tratan datos siguiendo nuestras instrucciones. Los avisos que recibimos sobre denuncias nuevas contienen solo la referencia y la categoría, nunca su contenido. No vendemos datos personales, no mostramos anuncios ni te rastreamos en otras apps o webs.',
       ],
     },

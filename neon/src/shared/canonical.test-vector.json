@@ -1,5 +1,5 @@
 {
-  "comment": "Reference vector for AirLink moderation signatures. TEST KEYS ONLY. Spec: docs/moderation/BACKEND.md. Regenerate with supabase/scripts/make-test-vector.ts.",
+  "comment": "Reference vector for AirLink moderation signatures. TEST KEYS ONLY. Spec: docs/moderation/BACKEND.md. Regenerate with neon/scripts/make-test-vector.ts.",
   "peerId": {
     "comment": "peerId = Crockford base32 (upper case, no padding) of the first 10 bytes of SHA-256(utf8(\"AirLink-v1-peer-id\") || publicKey)",
     "testSeedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",

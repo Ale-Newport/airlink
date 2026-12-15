@@ -1,13 +1,15 @@
 // AirLink moderation admin. Plain browser JS: no framework, no build, no CDN.
-// Talks to Supabase Auth (email code) and PostgREST with the moderator's JWT;
-// row-level security and the SECURITY DEFINER RPCs decide what is allowed.
+// Signs in with Neon Auth (an email code), then talks to the Neon Data API
+// (PostgREST) with the moderator's short-lived JWT; row-level security and the
+// SECURITY DEFINER RPCs in Postgres decide what is allowed.
 // All report data is rendered with textContent, never as HTML.
 'use strict';
 
 (() => {
   const cfg = window.AIRLINK_MODERATION || {};
-  const URL_BASE = String(cfg.url || '').replace(/\/+$/, '');
-  const ANON = String(cfg.anonKey || '');
+  const AUTH_BASE = String(cfg.authUrl || '').replace(/\/+$/, '');
+  const DATA_BASE = String(cfg.dataUrl || '').replace(/\/+$/, '');
+  const CONFIGURED = Boolean(AUTH_BASE && DATA_BASE);
   const SESSION_KEY = 'airlink-moderation-session';
   const HOUR = 3600 * 1000;
   const REPORT_COLUMNS = 'id,reference,kind,category,status,subject_peer_id,subject_display_name,reporter_peer_id,' +
@@ -54,6 +56,11 @@
   }
 
   // ----------------------------------------------------------------- auth
+  //
+  // Neon Auth keeps the session in its own cookie (HttpOnly, Secure,
+  // SameSite=None, Partitioned), sent only to the Auth URL. The page never
+  // sees it: it asks /token for a JWT (valid 15 minutes) and keeps just that
+  // JWT, in sessionStorage, for the Data API.
 
   const session = {
     get() {
@@ -63,13 +70,16 @@
         return null;
       }
     },
-    set(s) {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-        access_token: s.access_token,
-        refresh_token: s.refresh_token,
-        expires_at: Date.now() + (s.expires_in || 3600) * 1000,
-        email: s.user && s.user.email,
-      }));
+    set(jwt, email) {
+      let exp = Date.now() + 10 * 60 * 1000;
+      try {
+        const claims = JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (claims.exp) exp = claims.exp * 1000;
+        email = email || claims.email;
+      } catch {
+        // keep the conservative default
+      }
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ jwt, expires_at: exp, email }));
     },
     clear() {
       sessionStorage.removeItem(SESSION_KEY);
@@ -83,11 +93,32 @@
     }
   }
 
+  async function parse(res) {
+    if (res.status === 204) return null;
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = (data && (data.message || data.msg || data.error_description || data.error || data.code)) || `HTTP ${res.status}`;
+      throw new ApiError(res.status, msg);
+    }
+    return data;
+  }
+
+  /** Neon Auth: the session cookie travels with these requests only. */
+  async function auth(path, { method = 'GET', body } = {}) {
+    return parse(await fetch(AUTH_BASE + path, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: 'no-store',
+      credentials: 'include',
+    }));
+  }
+
+  /** The Neon Data API: the JWT and nothing else, never cookies. */
   async function request(path, { method = 'GET', body, token, headers = {} } = {}) {
-    const res = await fetch(URL_BASE + path, {
+    return parse(await fetch(DATA_BASE + path, {
       method,
       headers: {
-        apikey: ANON,
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
@@ -95,33 +126,23 @@
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',
       credentials: 'omit',
-    });
-    if (res.status === 204) return null;
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      const msg = (data && (data.message || data.msg || data.error_description || data.error)) || `HTTP ${res.status}`;
-      throw new ApiError(res.status, msg);
-    }
-    return data;
+    }));
   }
 
   async function accessToken() {
     const s = session.get();
     if (!s) throw new ApiError(401, 'Not signed in');
-    if (s.expires_at - Date.now() > 60_000) return s.access_token;
-    const fresh = await request('/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST',
-      body: { refresh_token: s.refresh_token },
-    });
-    session.set(fresh);
-    return fresh.access_token;
+    if (s.expires_at - Date.now() > 60_000) return s.jwt;
+    const fresh = await auth('/token'); // a new JWT while the session lasts (7 days)
+    session.set(fresh.token, s.email);
+    return fresh.token;
   }
 
   async function api(path, opts = {}) {
     try {
       return await request(path, { ...opts, token: await accessToken() });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401 && /JWT|token|signed in/i.test(e.message)) {
+      if (e instanceof ApiError && e.status === 401) {
         session.clear();
         render();
         notice('Your session expired. Sign in again.', 'error');
@@ -140,16 +161,13 @@
     const email = $('email').value.trim();
     if (!$('email').checkValidity() || !email) return notice('Enter a valid email address.', 'error');
     try {
-      // redirect_to brings the sign-in link back to this page (it must be in
-      // Supabase's allowed redirect URLs, or the link goes to the Site URL).
-      const back = encodeURIComponent(location.origin + location.pathname);
-      await request(`/auth/v1/otp?redirect_to=${back}`, { method: 'POST', body: { email, create_user: false } });
+      await auth('/email-otp/send-verification-otp', { method: 'POST', body: { email, type: 'sign-in' } });
       pendingEmail = email;
       $('email-form').hidden = true;
       $('code-form').hidden = false;
       $('code').value = '';
       $('code').focus();
-      notice(`If ${email} is a moderator account, an email is on its way. Type its 6-digit code, or open its sign-in link in this browser.`);
+      notice(`If ${email} is a moderator account, an email with a 6-digit code is on its way (check spam too).`);
     } catch (e) {
       notice(`Could not send a code: ${e.message}`, 'error');
     }
@@ -157,18 +175,19 @@
 
   async function verifyCode(event) {
     event.preventDefault();
-    const token = $('code').value.trim();
-    if (!/^\d{6}$/.test(token)) return notice('The code is 6 digits.', 'error');
+    const otp = $('code').value.trim();
+    if (!/^\d{6}$/.test(otp)) return notice('The code is 6 digits.', 'error');
     try {
-      const s = await request('/auth/v1/verify', { method: 'POST', body: { type: 'email', email: pendingEmail, token } });
-      await finishSignIn(s);
+      await auth('/sign-in/email-otp', { method: 'POST', body: { email: pendingEmail, otp } });
+      const { token } = await auth('/token');
+      await finishSignIn(token, pendingEmail);
     } catch (e) {
       notice(`Sign-in failed: ${e.message}`, 'error');
     }
   }
 
-  async function finishSignIn(s) {
-    session.set(s);
+  async function finishSignIn(jwt, email) {
+    session.set(jwt, email);
     if (!(await rpc('is_moderator'))) {
       await signOut();
       return notice('This account is not a moderator. Ask the owner to add it.', 'error');
@@ -177,37 +196,20 @@
     render();
   }
 
-  // Supabase's default email (no custom SMTP) carries a sign-in link, not a
-  // code. The link comes back here with the session in the URL fragment;
-  // take it, then remove it from the address bar and history.
-  async function signInFromLink() {
-    const params = new URLSearchParams(location.hash.slice(1));
-    const error = params.get('error_description') || params.get('error');
-    if (!params.get('access_token') && !error) return false;
-    history.replaceState(null, '', location.pathname + location.search);
-    if (error) {
-      notice(`Sign-in failed: ${error.replace(/\+/g, ' ')}`, 'error');
-      return false;
-    }
+  /** A page reload keeps the Neon Auth session: pick it up without a new code. */
+  async function resumeSession() {
+    if (session.get()) return;
     try {
-      const token = params.get('access_token');
-      const user = await request('/auth/v1/user', { token });
-      await finishSignIn({
-        access_token: token,
-        refresh_token: params.get('refresh_token'),
-        expires_in: Number(params.get('expires_in')) || 3600,
-        user,
-      });
-    } catch (e) {
-      notice(`Sign-in failed: ${e.message}`, 'error');
+      const { token } = await auth('/token');
+      if (token) session.set(token);
+    } catch {
+      // not signed in
     }
-    return true;
   }
 
   async function signOut() {
-    const s = session.get();
     session.clear();
-    if (s) request('/auth/v1/logout', { method: 'POST', token: s.access_token }).catch(() => {});
+    await auth('/sign-out', { method: 'POST', body: {} }).catch(() => {});
     $('email-form').hidden = false;
     $('code-form').hidden = true;
     render();
@@ -435,7 +437,7 @@
   // ---------------------------------------------------------------- shell
 
   function render() {
-    const configured = Boolean(URL_BASE && ANON);
+    const configured = CONFIGURED;
     const s = configured && session.get();
     $('not-configured').hidden = configured;
     $('sign-in').hidden = !configured || Boolean(s);
@@ -451,11 +453,11 @@
   }
 
   function start() {
-    if (URL_BASE) {
+    if (CONFIGURED) {
       // Narrow connect-src to this exact project (policies combine; the stricter wins).
       const csp = document.createElement('meta');
       csp.httpEquiv = 'Content-Security-Policy';
-      csp.content = `connect-src ${new URL(URL_BASE).origin}`;
+      csp.content = `connect-src ${new URL(AUTH_BASE).origin} ${new URL(DATA_BASE).origin}`;
       document.head.append(csp);
     }
     $('email-form').addEventListener('submit', sendCode);
@@ -476,8 +478,8 @@
       });
     }
     window.addEventListener('hashchange', openFromHash);
-    if (!(URL_BASE && ANON)) return render();
-    signInFromLink().then((done) => done || render());
+    if (!CONFIGURED) return render();
+    resumeSession().then(render, render);
   }
 
   start();

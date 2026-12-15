@@ -71,13 +71,11 @@ policy = "per_worker"
 inspector_port = 55483
 deno_version = 2
 
-# Called by the app/website (moderation-report, moderation-list) and by pg_cron
-# (moderation-alerts) without a user JWT; each function does its own checks.
+# LEGACY: since 2026-12-15 both functions are proxies to the Neon Function
+# (supabase/functions/_shared/neon.ts), kept for app builds 11 and 12. They are
+# called without a user JWT; the Neon Function does every check.
 [functions.moderation-report]
 verify_jwt = false
 
 [functions.moderation-list]
-verify_jwt = false
-
-[functions.moderation-alerts]
 verify_jwt = false

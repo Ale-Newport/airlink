@@ -244,7 +244,7 @@ export class SafetyCenter {
 
   /** True when this build can deliver reports at all. */
   get backendConfigured(): boolean {
-    return isConfigured(services.moderation.url) && isConfigured(services.moderation.anonKey);
+    return isConfigured(services.moderation.url);
   }
 
   private enqueue(input: {
@@ -342,7 +342,7 @@ export class SafetyCenter {
     try {
       const response = await fetchWithTimeout(`${services.moderation.url}/functions/v1/moderation-report`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: services.moderation.anonKey },
+        headers: { 'Content-Type': 'application/json', ...apiKeyHeader() },
         body: JSON.stringify(body),
       });
       if (response.status === 200 || response.status === 201) {
@@ -387,7 +387,7 @@ export class SafetyCenter {
     try {
       const response = await fetchWithTimeout(`${services.moderation.url}/functions/v1/moderation-list`, {
         method: 'GET',
-        headers: { apikey: services.moderation.anonKey },
+        headers: apiKeyHeader(),
       });
       if (!response.ok) return;
       const raw: unknown = await response.json();
@@ -419,6 +419,12 @@ export class SafetyCenter {
       return null;
     }
   }
+}
+
+/** Supabase needed a public `apikey` header; the Neon backend needs none. */
+function apiKeyHeader(): Record<string, string> {
+  const key = services.moderation.anonKey;
+  return isConfigured(key) ? { apikey: key } : {};
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {

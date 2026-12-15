@@ -7,6 +7,25 @@ marketing version.
 
 ## [Unreleased]
 
+### Changed — moderation backend moved to Neon (build 13)
+
+- The moderation service (reports, block notices, the signed suspension list,
+  the 24-hour SLA alerts and the admin console) now runs on a free Neon
+  project in Frankfurt instead of Supabase. Every report, decision and
+  moderator was copied with its original ids and verified row by row. The
+  app sends no API key any more, and the suspension list is signed with a new
+  key. Nothing else changed: Bluetooth, chat and games never used a server and
+  still work offline. See `docs/moderation/MIGRATION_NEON.md`.
+- Builds 11 and 12 keep working: the old Supabase endpoints now forward to
+  Neon (reports) and re-sign Neon's list with the old key after checking
+  Neon's signature (suspensions).
+- The admin console signs in with Neon Auth (a 6-digit code by email).
+- Privacy Policy (15 December 2026): Neon (Frankfurt) is the moderation
+  processor; Supabase only relays for builds 11 and 12 and keeps a backup of
+  older data until it is shut down. The Terms are unchanged.
+- An incident switch, `WEB_FORM_DISABLED=1`, turns the website report form off
+  without touching the app.
+
 ### Fixed — games, game invitations and Bluetooth transfers (build 12)
 
 - **Two phones always end on one board.** Moves made within one radio trip of

@@ -174,7 +174,8 @@ function setupReportForm(): void {
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', apikey: key },
+        // Only the old Supabase backend wanted an apikey; the Neon one needs none.
+        headers: key ? { 'content-type': 'application/json', apikey: key } : { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (response.status === 200 || response.status === 201) {

@@ -158,7 +158,8 @@ packages/core        Pure TypeScript: protocol, crypto, transports, sessions, fe
 packages/games       28 deterministic games, the engine, conformance suite and public game index
 packages/db          SQLite schema, migrations, typed repositories
 packages/config      Branding, theme, strings, legal texts and online service keys
-supabase/            Moderation backend: Edge Functions, schema, RLS, tests
+neon/                Moderation backend (Neon): Function, schema, RLS, tests
+supabase/            Legacy proxies that keep builds 11 and 12 working
 moderation/admin/    Static moderation console (email-code sign-in)
 site/                The official website (GitHub Pages), with the demo under /demo/
 native/              Swift (CoreBluetooth, Network.framework) and Kotlin (BLE, NSD, Wi-Fi Direct)
