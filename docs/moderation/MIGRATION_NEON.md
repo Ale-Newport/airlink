@@ -61,8 +61,11 @@ Passwords are not migrated: moderators sign in with an emailed code, as before.
 Builds 11 and 12 (uploaded to App Store Connect on 2026-12-10 and 2026-12-14)
 have the Supabase URL, the Supabase publishable key and the old list public
 key compiled into their JavaScript bundle. Updating the code here does not
-change installed apps. So the two Supabase Edge Functions stay deployed as thin
-proxies (`supabase/functions/moderation-{report,list}`):
+change installed apps. (Checked on 2026-12-15 in App Store Connect and in the
+Xcode archives: only builds 11 and 12 contain the Supabase URL; builds 1-10
+predate the backend. Build 12 was never given to testers, as it lacks export
+compliance information, so in practice only build 11 is installed.) So the two
+Supabase Edge Functions stay deployed as thin proxies (`supabase/functions/moderation-{report,list}`):
 
 - `moderation-report` forwards the request unchanged (body capped at 16 KB,
   `Origin` and CORS preflight headers kept) to the Neon Function and returns
@@ -108,7 +111,9 @@ Only with the owner's explicit decision, and only when all of these hold:
    proxies for as long as that release may still be in use.)
 2. Builds 11 and 12 can no longer run: TestFlight builds expire 90 days after
    upload, so on **2027-03-10** (build 11) and **2027-03-14** (build 12), or
-   earlier if you expire them in App Store Connect → TestFlight.
+   earlier if you expire them in App Store Connect → TestFlight (once testers
+   have build 13, expiring build 11 there ends the dependency at once; build 12
+   must simply never be distributed or submitted).
 3. The Supabase function logs show no traffic to `moderation-report` or
    `moderation-list` apart from the keepalive for a couple of weeks.
 4. Neon has been the source of truth for at least one full retention cycle
