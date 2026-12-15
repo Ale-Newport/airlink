@@ -124,7 +124,7 @@ unless both values are set. The test suite builds this state separately
 ## The report form
 
 `/report/` posts to `${services.moderation.url}/functions/v1/moderation-report`
-with the `apikey` header:
+with no key:
 
 ```json
 {"v":1,"kind":"web","reference":"AL-XXXX-XXXX","category":"harassment","description":"…","subjectDescription":"…","contactEmail":"","website":""}
@@ -250,8 +250,5 @@ repository. Nothing on the site stands in for them.
   the site shows whatever `LEGAL` says.
 - **Universal links** need the associated-domains entitlement
   (`applinks:ale-newport.github.io`) in the app; it is not in the project yet.
-- **The moderation function** may need an `Authorization: Bearer <anon key>`
-  header besides `apikey`, depending on how it is deployed. The form sends only
-  `apikey`, as specified.
 - **OG image** is rendered in the system font of the machine that ran
   `pnpm site:media`.

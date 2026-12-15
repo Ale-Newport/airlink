@@ -28,7 +28,6 @@ native/airlink-transport   The RN library package holding the radios
   └── android/             Kotlin: BLE, NSD + TCP, Wi-Fi Direct, local-only hotspot
 
 neon/                      Moderation backend (Neon): Postgres schema + RLS, Function, triggers, tests
-supabase/                  Legacy proxies for builds 11 and 12 (forward to Neon)
 moderation/admin/          Static moderation console, published with the website
 site/                      The official website (GitHub Pages), game index, demo
 docs/ · scripts/           documentation and the build + harness tooling

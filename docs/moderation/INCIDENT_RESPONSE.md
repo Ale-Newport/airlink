@@ -22,11 +22,7 @@ arrive.
    missing: redeploy with the env file, BACKEND.md step 7), `storage_failed`
    (database unreachable, the `airlink_api` password changed, or a migration
    missing: `neon/scripts/migrate.sh`).
-3. **Builds 11 and 12 only** (the legacy Supabase proxies): if the
-   `Moderation keepalive` workflow fails, check the Supabase dashboard for a
-   paused project and restore it; check the workflow is still enabled (GitHub
-   disables scheduled workflows after 60 days without repository activity).
-4. **Database full** (0.5 GB on the Free plan): see section 3 (most likely a
+3. **Database full** (0.5 GB on the Free plan): see section 3 (most likely a
    flood); delete nothing from `moderation_actions` (it is append-only by design).
 5. While it is down, reports wait on the phones and are resent with the same
    reference (safe: the endpoint is idempotent). Afterwards, check the queue:
@@ -41,7 +37,6 @@ arrive.
 | **`MODERATION_DATABASE_URL`** (the `airlink_api` password) | Medium: it can only run the four API functions (submit a report, read the public list, claim alerts, purge expired data), never read reports | `alter role airlink_api password '<new>'` as the owner, update the env file, redeploy (BACKEND.md step 7). |
 | **Owner connection string / `neondb_owner` password** | **Critical**: full database access | Immediately: Console → Branches → main → Roles → `neondb_owner` → Reset password (or `neon roles reset-password`). Update `~/.config/airlink-neon/owner.env`. Then treat it as a possible breach (section 4): review `moderation_actions`, `suspensions` and recent `reports` for changes you did not make. |
 | **Neon API key** | **Critical**: control of the whole account | Revoke it in Console → Account settings → API keys, create a new one only if needed, check the project for branches, roles or functions you did not create. |
-| **Supabase secret key or database password** (legacy) | High for the old copy of the data (frozen on 2026-12-15) | Roll it in the Supabase dashboard (Project Settings → API keys / Database). The proxies get the new key automatically. |
 | **`MODERATION_LIST_SIGNING_KEY`** | High: someone could forge suspension lists | See [signing key rotation](#signing-key-rotation). |
 | **`RATE_LIMIT_SALT`** | Low | Set a new random value in the env file and redeploy. Effect: web rate-limit counters restart. |
 | **`RESEND_API_KEY`** | Medium: someone can send email as your Resend account | Revoke it in Resend, create a new one, put it in the env file and redeploy. |
@@ -56,12 +51,6 @@ compiled into the app. Effects of rotating:
 1. `deno run neon/scripts/generate-signing-key.ts` → new seed and public key.
 2. Put the new seed in the env file as `MODERATION_LIST_SIGNING_KEY` and
    redeploy (BACKEND.md step 7). From now on lists are signed with the new key.
-   Also update `NEON_LIST_PUBLIC_KEY` in `supabase/functions/_shared/neon.ts`
-   and redeploy the legacy proxies, or they refuse the new list (502) and
-   builds 11 and 12 keep their last good list.
-   (The old key builds 11 and 12 trust is the Supabase secret
-   `MODERATION_LIST_SIGNING_KEY`; if that one leaks, `supabase secrets set` a
-   new one: those builds then keep their last list, which fails closed.)
 3. Installed apps still expect the old key, so they **reject** new lists and
    keep their last good list (they fail closed: no new suspensions reach them,
    none are lost). Ship an app update with the new `listPublicKey` as fast as
@@ -133,7 +122,7 @@ emails, moderator emails.
    breach and the reasoning. Controller: **[LEGAL ENTITY NAME]**; supervisory
    authority: **[AUTHORITY FOR YOUR COUNTRY]**; privacy contact:
    **[PRIVACY CONTACT EMAIL]**. Get legal advice: **[LEGAL ADVISER]**.
-4. **Tell Neon** (or Supabase, for the legacy copy) if their platform was
+4. **Tell Neon** if their platform was
    involved (support ticket).
 5. **Fix and review**: how did it happen, what prevents it next time; update
    this document.

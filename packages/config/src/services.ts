@@ -17,14 +17,10 @@ export const services = {
    * The moderation backend (a Neon Function next to a Neon Postgres database,
    * docs/moderation/BACKEND.md): receives safety reports and block
    * notifications, and publishes the signed list of suspended identities.
-   * Builds 11 and 12 used a Supabase project instead; it now forwards to this
-   * same backend (docs/moderation/MIGRATION_NEON.md).
    */
   moderation: {
     /** Base URL; the app calls `${url}/functions/v1/moderation-report|list`. */
     url: 'https://br-little-mouse-bhns7lx4-moderation.compute.c-10.eu-central-1.aws.neon.tech',
-    /** Sent as an `apikey` header when set. Supabase needed one; Neon does not. */
-    anonKey: '',
     /**
      * Base64 Ed25519 public key that signs the suspension list. The app
      * refuses a list this key did not sign, so the list can be trusted from

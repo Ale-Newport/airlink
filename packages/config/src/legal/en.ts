@@ -223,8 +223,7 @@ export const privacyEn: LegalDocument = {
       heading: '7. Who processes data for us',
       body: [
         '- Neon (moderation service: reports, decisions, suspension list, moderator sign-in), hosted in Frankfurt, Germany (European Union).',
-        '- Supabase, only for older test versions of the app (builds 11 and 12), which still send reports through it: it passes them on to Neon without storing them, and it keeps a backup copy of the moderation data from before 15 December 2026 until it is shut down. It is hosted in London, United Kingdom, a country with an EU adequacy decision.',
-        'They process data only on our instructions. Notifications we receive about new reports contain only the reference and category, never the report content. We do not sell personal data, show ads, or track you across other apps or websites.',
+        'Neon processes data only on our instructions. Notifications we receive about new reports contain only the reference and category, never the report content. We do not sell personal data, show ads, or track you across other apps or websites.',
       ],
     },
     {

@@ -36,7 +36,8 @@ Stored outside the repository, on the owner's Mac, mode 700/600, at
   `policies.csv`, `extensions.txt`: configuration.
 
 Edge Function secrets cannot be read back from Supabase (only digests), so they
-are not in the backup; the ones still needed by the proxies stay set there.
+are not in the backup. A final backup from just before the retirement is in
+`~/Backups/airlink-supabase/2026-12-15-final/`.
 Storage held no objects and no buckets.
 
 ## Data moved
@@ -64,61 +65,36 @@ key compiled into their JavaScript bundle. Updating the code here does not
 change installed apps. (Checked on 2026-12-15 in App Store Connect and in the
 Xcode archives: only builds 11 and 12 contain the Supabase URL; builds 1-10
 predate the backend. Build 12 was never given to testers, as it lacks export
-compliance information, so in practice only build 11 is installed.) So the two
-Supabase Edge Functions stay deployed as thin proxies (`supabase/functions/moderation-{report,list}`):
-
-- `moderation-report` forwards the request unchanged (body capped at 16 KB,
-  `Origin` and CORS preflight headers kept) to the Neon Function and returns
-  its answer. Every report lands in Neon; nothing is written to Supabase.
-- `moderation-list` fetches the list from Neon, **verifies Neon's signature**,
-  and only then re-signs the same entries with the old key (its seed is still
-  the Supabase secret `MODERATION_LIST_SIGNING_KEY`), so old builds accept it.
-  It refuses (502) anything Neon did not sign. A `HEAD` request runs one tiny
-  query on the Supabase database without waking Neon: the daily `Moderation
-  keepalive` workflow uses it so the free Supabase project is not paused while
-  old builds may still call it.
-- `moderation-alerts` was removed and its `pg_cron` job unscheduled: Neon sends
-  the alerts now. The Supabase database is a frozen copy and receives no writes.
+compliance information, so in practice only build 11 is installed.) Until
+Supabase was retired, two Edge Functions forwarded their requests to Neon;
+since then those builds can no longer send reports or download the
+moderation list. Everything else in them (Bluetooth, chat, games) keeps
+working, because none of it uses the network.
 
 Build 13 and later talk to Neon directly (`packages/config/src/services.ts`)
 and send no Supabase key. Build 13 was uploaded to App Store Connect on
 2026-12-15; its bundle was checked to contain the Neon URL and no Supabase
 address.
 
-**Limitation.** If the Supabase project is paused or deleted while someone
-still runs build 11 or 12, that build can no longer send reports or download
-the moderation list. Everything else in it (Bluetooth, chat, games) keeps
-working, because none of it uses the network.
+## Supabase retired (2026-12-15)
 
-## Rollback
+The owner decided to retire Supabase the same day: there were no real users,
+build 12 was never distributed, and build 11 reached only internal testers,
+who move to build 13. Done:
 
-Supabase still has the full schema and data as of the cut-over and the old
-secrets. To go back: redeploy the three original functions from commit
-`fcbaf7a` (`supabase functions deploy moderation-report moderation-list
-moderation-alerts --no-verify-jwt`), re-schedule the alerts job (`cron.schedule`
-as in `supabase/migrations/20261209120100_moderation_schedule.sql`), copy any
-reports Neon received after the cut-over back with `\copy`, and revert
-`services.ts` and `moderation/admin/config.js`. The Neon project can stay as it
-is meanwhile; it costs nothing.
+- A final backup of the Supabase database (`pg_dump`, verified, SHA-256) was
+  saved privately next to the earlier ones. It held 1 report, 3 moderation
+  actions and 0 suspensions, the same as Neon.
+- The Edge Functions `moderation-report` and `moderation-list`, the last cron
+  job (`moderation-retention`) and the project's custom secrets were deleted.
+  Both URLs now answer 404, so builds 11 and 12 can no longer send reports or
+  fetch the list (they still work offline).
+- `supabase/`, the `Moderation keepalive` workflow, the `MODERATION_URL`
+  repository variable, the `apikey` support in the app and the website, and
+  Supabase in the privacy policy were removed.
+- Left inert: the free Supabase project itself (no functions, jobs or
+  traffic; Supabase pauses an idle free project after a week). Deleting it
+  is the owner's call: `supabase projects delete uanempajbragtsfacdol`.
 
-## When the Supabase project can be retired
-
-Only with the owner's explicit decision, and only when all of these hold:
-
-1. Build 13 (or later), which talks to Neon, is the build testers and the App
-   Store use, and **no App Store release ever shipped build 11 or 12**. (If one
-   did, installed copies keep calling Supabase until users update: keep the
-   proxies for as long as that release may still be in use.)
-2. Builds 11 and 12 can no longer run: TestFlight builds expire 90 days after
-   upload, so on **2027-03-10** (build 11) and **2027-03-14** (build 12), or
-   earlier if you expire them in App Store Connect → TestFlight (once testers
-   have build 13, expiring build 11 there ends the dependency at once; build 12
-   must simply never be distributed or submitted).
-3. The Supabase function logs show no traffic to `moderation-report` or
-   `moderation-list` apart from the keepalive for a couple of weeks.
-4. Neon has been the source of truth for at least one full retention cycle
-   with no incident, and a fresh `pg_dump` of the Supabase project is archived.
-
-Then: pause the Supabase project (reversible for 90 days), delete the
-`Moderation keepalive` workflow and the `MODERATION_URL` repository variable,
-delete `supabase/`, and after the 90 days delete the project to free the slot.
+The `.gitleaks.toml` allowlist for the old publishable key stays: the key is
+still in the Git history, which CI scans.

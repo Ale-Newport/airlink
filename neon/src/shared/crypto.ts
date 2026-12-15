@@ -1,6 +1,6 @@
 /**
  * Small crypto helpers on top of WebCrypto (Ed25519 and SHA-256 are built in
- * to Node.js, Deno and the Supabase Edge Runtime, so there is no dependency).
+ * to Node.js and Deno, so there is no dependency).
  */
 
 const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

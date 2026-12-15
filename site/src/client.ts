@@ -123,7 +123,6 @@ function setupReportForm(): void {
   const status = form.querySelector<HTMLElement>('[data-form-status]');
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
   const endpoint = form.dataset.endpoint ?? '';
-  const key = form.dataset.key ?? '';
 
   const control = (name: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
     form.elements.namedItem(name) as HTMLInputElement;
@@ -174,8 +173,7 @@ function setupReportForm(): void {
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
-        // Only the old Supabase backend wanted an apikey; the Neon one needs none.
-        headers: key ? { 'content-type': 'application/json', apikey: key } : { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (response.status === 200 || response.status === 201) {

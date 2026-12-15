@@ -4,9 +4,8 @@ AirLink is peer-to-peer and works offline, but App Store guideline 1.2 requires
 that reports really reach the developer, that blocking notifies the developer,
 and that the developer acts on reports within 24 hours. This backend is the
 smallest thing that does that: one free Neon project (`airlink`,
-`aws-eu-central-1`, Frankfurt). Until 2026-12-15 it ran on Supabase; see
-[MIGRATION_NEON.md](MIGRATION_NEON.md) for the move and for the legacy
-Supabase proxies that builds 11 and 12 still use.
+`aws-eu-central-1`, Frankfurt). Until 2026-12-15 it ran on Supabase, which
+has been shut down; see [MIGRATION_NEON.md](MIGRATION_NEON.md).
 
 Nothing else in AirLink talks to a server: discovery, pairing, chat and games
 are Bluetooth only and work in airplane mode. The app only calls this backend
@@ -37,8 +36,6 @@ When something breaks: [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
                                                           Postgres 17 (RLS)
  Admin page (moderation/admin, static, GitHub Pages)              ▲
    ── email code ──▶ Neon Auth ── JWT ──▶ Data API (PostgREST) ───┘
-
- Builds 11/12 ──▶ Supabase Edge Functions (legacy proxies) ──▶ Neon Function
 ```
 
 | Piece | Where | What it does |
@@ -49,7 +46,6 @@ When something breaks: [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
 | Neon Auth | branch `main` | Email one-time codes for the admin page. Sign-up is disabled; Google sign-in removed; trusted domain `https://ale-newport.github.io`. |
 | Data API | branch `main`, schema `public` | PostgREST for the admin page, created **without** default grants: only what the migration grants exists. |
 | Admin page | `moderation/admin/` | Queue, evidence, actions, audit trail, suspensions. No build step. |
-| Legacy proxies | `supabase/functions/moderation-{report,list}` | Only for builds 11 and 12. See MIGRATION_NEON.md. |
 
 Neon project `aged-grass-93789796`, branch `main` (`br-little-mouse-bhns7lx4`),
 Postgres 17, 0.25-0.5 CU, scale to zero after 5 minutes idle. The branch
@@ -71,8 +67,7 @@ content, a web reporter's email) are not even granted to moderators: they are
 read through `get_report_evidence()`, which logs a `view_evidence` audit row.
 The audit log `moderation_actions` rejects `UPDATE`, `DELETE` and `TRUNCATE`
 with a trigger. `auth.uid()` comes from `pg_session_jwt`, which reads the
-Neon Auth JWT exactly as PostgREST passes it, so the SQL is the same as it was
-on Supabase.
+Neon Auth JWT exactly as PostgREST passes it.
 
 ## Owner setup, step by step
 
@@ -128,7 +123,7 @@ the production values live in `~/.config/airlink-neon/production.env` (mode
    They sign in on the admin page with a 6-digit code sent by Neon's shared
    mail service (sender `auth@mail.myneon.app`; check spam the first time).
 9. **Point the app, website and admin page at it.** `packages/config/src/services.ts`
-   (`moderation.url` = the Function URL, `anonKey` = `''`, `listPublicKey`) and
+   (`moderation.url` = the Function URL, `listPublicKey`) and
    `moderation/admin/config.js` (`authUrl`, `dataUrl`). All public values.
 10. **Smoke test.** Open the admin page, sign in with the code, submit a test
     report from the website form, see it in the queue and in the push
@@ -140,7 +135,7 @@ All bodies are JSON. Errors are `{"error":"<machine code>"}`.
 
 ### `POST /functions/v1/moderation-report`
 
-Headers: `Content-Type: application/json`. No key and no user JWT. (Builds 11 and 12 send a Supabase `apikey`; the legacy proxy accepts it, Neon ignores it.)
+Headers: `Content-Type: application/json`. No key and no user JWT.
 
 **Signed form (the app).** Every field below is checked; unknown fields at any
 level are refused (`unknown_field`).
@@ -323,9 +318,9 @@ mail sender is rate-limited, which is enough for a few moderators.
 - **The database owner is all-powerful.** The append-only trigger stops
   moderators, the API and mistakes; the project owner (or a leaked owner
   password) can still change the schema.
-- **Builds 11 and 12** still call the Supabase project, which forwards to Neon.
-  If Supabase is paused or deleted, those builds cannot send reports or fetch
-  the list (they keep working offline). See MIGRATION_NEON.md.
+- **Builds 11 and 12** were built against the retired Supabase project: they
+  cannot send reports or fetch the list (they still work offline). Testers
+  must move to build 13 or later. See MIGRATION_NEON.md.
 
 ## Tests
 

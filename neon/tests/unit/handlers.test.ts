@@ -1,7 +1,7 @@
 // Fakes stand in for async database calls, so many have nothing to await.
 // deno-lint-ignore-file require-await
 // The Neon Function's handlers against a fake database: the HTTP contract of
-// docs/moderation/BACKEND.md, unchanged from the Supabase Edge Functions.
+// docs/moderation/BACKEND.md.
 import assert from 'node:assert/strict';
 import { canonicalJson } from '../../src/shared/canonical.ts';
 import { fromBase64, fromHex, signerFromSeed, toBase64, verifyEd25519 } from '../../src/shared/crypto.ts';

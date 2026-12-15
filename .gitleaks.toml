@@ -13,6 +13,6 @@ paths = ['''apps/mobile/__tests__/.*\.test\.tsx?''']
 regexes = ['''token: 'a1b2c3d4e5f6'''']
 
 [[allowlists]]
-description = "Supabase publishable key of the legacy project: public by design (shipped in builds 11-12; RLS denies it every table). It is no longer in the code but stays in history, which CI scans. Only this exact key, only in the two config files"
+description = "Publishable key of the retired Supabase project: public by design (shipped in builds 11-12) and now useless. It is no longer in the code but stays in history, which CI scans. Only this exact key, only in the two config files"
 paths = ['''packages/config/src/services\.ts''', '''moderation/admin/config\.js''']
 regexes = ['''sb_publishable_0DZikK74Zmu5xfKCzXpHXg_aidu-u9h''']

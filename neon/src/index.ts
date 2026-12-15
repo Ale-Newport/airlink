@@ -7,8 +7,7 @@
  *   POST /triggers/retention               daily Function Trigger: retention purge
  *   GET  /                                 liveness, never touches the database
  *
- * The paths of the first two are the ones the Supabase Edge Functions used, so
- * a client only changes its base URL. Trigger routes accept only genuine Neon
+ * The first two paths are fixed: shipped apps call them. Trigger routes accept only genuine Neon
  * trigger deliveries (Neon strips client-supplied x-neon-* headers).
  *
  * The pool is created lazily: requests that never query (liveness, CORS

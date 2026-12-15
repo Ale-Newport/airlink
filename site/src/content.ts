@@ -28,7 +28,6 @@ export interface ThirdParty {
  */
 interface Overrides {
   moderationUrl?: string;
-  moderationAnonKey?: string;
   appleId?: string;
   released?: boolean;
 }
@@ -40,7 +39,6 @@ export const siteUrl = config.siteUrl;
 
 export const moderation = {
   url: (overrides.moderationUrl ?? config.services.moderation.url).replace(/\/+$/, ''),
-  anonKey: overrides.moderationAnonKey ?? config.services.moderation.anonKey,
 };
 
 export const appStore = {

@@ -104,7 +104,7 @@ export function reportPage(): Page {
 </div>`;
 
   const form = endpoint
-    ? `<form class="report-form" data-report-form data-endpoint="${esc(endpoint)}" data-key="${esc(moderation.anonKey)}" novalidate>
+    ? `<form class="report-form" data-report-form data-endpoint="${esc(endpoint)}" novalidate>
 <p class="needs-js-note" data-needs-js-note>This form needs JavaScript. You can report by email instead, below.</p>
 <div class="field">
 <label for="r-category">What happened?</label>

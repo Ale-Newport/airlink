@@ -5,13 +5,11 @@ on:
     branches: ["**"]
     paths:
       - "neon/**"
-      - "supabase/**"
       - "moderation/**"
       - ".github/workflows/moderation-backend.yml"
   pull_request:
     paths:
       - "neon/**"
-      - "supabase/**"
       - "moderation/**"
       - ".github/workflows/moderation-backend.yml"
   workflow_dispatch:
@@ -33,7 +31,7 @@ concurrency:
 
 jobs:
   code:
-    name: Neon Function and legacy proxies (lint, type-check, unit tests)
+    name: Neon Function (lint, type-check, unit tests)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -53,11 +51,11 @@ jobs:
         run: pnpm --filter @airlink/neon-backend typecheck
       - name: Deno lint, check and unit tests
         env:
-          # The legacy proxies and tests use Deno's own imports.
+          # The tests use Deno's own imports.
           DENO_NO_PACKAGE_JSON: "1"
         run: |
-          deno lint supabase/ neon/
-          deno check supabase/functions/*/index.ts neon/scripts/*.ts neon/tests/e2e.ts
+          deno lint neon/
+          deno check neon/scripts/*.ts neon/tests/e2e.ts
           deno test --allow-env neon/tests/unit/
       - name: Admin page parses
         run: node --check moderation/admin/app.js && node --check moderation/admin/config.js

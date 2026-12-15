@@ -131,13 +131,13 @@ test('the web form posts the right JSON and shows the reference only after 201',
   expect(body.reference).toMatch(REFERENCE);
   expect(shown).toBe(body.reference);
   expect(bodies[0]?.reference).toBe(body.reference); // a retry keeps the same reference
-  expect(headers[1]?.apikey).toBeUndefined(); // the Neon backend takes no apikey
+  expect(headers[1]?.apikey).toBeUndefined(); // the backend takes no API key
   expect(headers[1]?.['content-type']).toBe('application/json');
 });
 
 const corsHeaders = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'apikey, content-type',
+  'access-control-allow-headers': 'content-type',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 

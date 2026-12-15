@@ -159,7 +159,6 @@ packages/games       28 deterministic games, the engine, conformance suite and p
 packages/db          SQLite schema, migrations, typed repositories
 packages/config      Branding, theme, strings, legal texts and online service keys
 neon/                Moderation backend (Neon): Function, schema, RLS, tests
-supabase/            Legacy proxies that keep builds 11 and 12 working
 moderation/admin/    Static moderation console (email-code sign-in)
 site/                The official website (GitHub Pages), with the demo under /demo/
 native/              Swift (CoreBluetooth, Network.framework) and Kotlin (BLE, NSD, Wi-Fi Direct)

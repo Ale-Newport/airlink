@@ -26,7 +26,7 @@ import { AppPhase, useAppStore } from '../src/state/index.js';
 
 /** A peer id is 16 Crockford base32 characters. */
 const THEM = '7Q2M9KXR4TVN8BCD';
-const moderation = services.moderation as { url: string; anonKey: string; listPublicKey: string };
+const moderation = services.moderation as { url: string; listPublicKey: string };
 const realFetch = globalThis.fetch;
 
 async function bootClient(): Promise<AirLinkClient> {
@@ -62,7 +62,6 @@ function respond(status: number, json: unknown = {}): jest.Mock {
 
 afterEach(() => {
   moderation.url = '';
-  moderation.anonKey = '';
   moderation.listPublicKey = '';
   globalThis.fetch = realFetch;
   useAppStore.getState().reset();
@@ -174,7 +173,6 @@ describe('reports', () => {
     safety.report({ subjectPeerId: THEM, subjectName: 'Mallory', category: 'spam' });
 
     moderation.url = 'https://moderation.test';
-    moderation.anonKey = 'anon';
 
     // A server fault keeps it waiting.
     respond(503);
@@ -193,13 +191,12 @@ describe('reports', () => {
     expect(verifyReport(JSON.parse(String(init.body)) as SignedReport)).toBe(true);
   });
 
-  test('the Neon backend needs no apikey: none is sent, and reports still go out', async () => {
+  test('reports go out with no API key: only a Content-Type header', async () => {
     const client = await bootClient();
     const safety = safetyCenterFor(client);
     safety.report({ subjectPeerId: THEM, subjectName: 'Mallory', category: 'spam' });
 
     moderation.url = 'https://moderation.test';
-    moderation.anonKey = '';
     expect(safety.backendConfigured).toBe(true);
 
     const fetchMock = respond(201, { receivedAt: 1_797_000_000_000 });
@@ -214,7 +211,6 @@ describe('reports', () => {
     const safety = safetyCenterFor(client);
     const first = safety.report({ subjectPeerId: THEM, subjectName: 'Mallory', category: 'threat' });
     moderation.url = 'https://moderation.test';
-    moderation.anonKey = 'anon';
     respond(409);
     await safety.flush();
     const [again] = safety.reports();
@@ -232,7 +228,6 @@ describe('reports', () => {
     const safety = safetyCenterFor(client);
     safety.report({ subjectPeerId: THEM, subjectName: 'Mallory', category: 'other' });
     moderation.url = 'https://moderation.test';
-    moderation.anonKey = 'anon';
     respond(400);
     await safety.flush();
     expect(safety.reports()[0]?.status).toBe('rejected');
@@ -249,7 +244,6 @@ describe('suspensions', () => {
   test('a signed list refuses a suspended person and suspends this phone if it is listed', async () => {
     const client = await bootClient();
     moderation.url = 'https://moderation.test';
-    moderation.anonKey = 'anon';
     moderation.listPublicKey = toBase64(server.publicKey);
     const own = client.profile?.peerId as string;
     respond(200, signed({ v: 1, issuedAt: Date.now(), entries: [{ peerId: THEM, status: 'banned', until: null }] }));
@@ -268,7 +262,6 @@ describe('suspensions', () => {
   test('a list not signed by the moderation key changes nothing', async () => {
     const client = await bootClient();
     moderation.url = 'https://moderation.test';
-    moderation.anonKey = 'anon';
     moderation.listPublicKey = toBase64(server.publicKey);
     const forger = generateSigningKeyPair();
     const body = { v: 1, issuedAt: Date.now(), entries: [{ peerId: THEM, status: 'banned', until: null }] };

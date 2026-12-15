@@ -223,8 +223,7 @@ export const privacyEs: LegalDocument = {
       heading: '7. Quién trata datos por nosotros',
       body: [
         '- Neon (servicio de moderación: denuncias, decisiones, lista de suspensiones, acceso de moderadores), alojado en Fráncfort, Alemania (Unión Europea).',
-        '- Supabase, solo para versiones de prueba antiguas de la app (compilaciones 11 y 12), que aún envían las denuncias a través de él: las reenvía a Neon sin guardarlas, y conserva una copia de seguridad de los datos de moderación anteriores al 15 de diciembre de 2026 hasta que se cierre. Está alojado en Londres, Reino Unido, un país con decisión de adecuación de la UE.',
-        'Solo tratan datos siguiendo nuestras instrucciones. Los avisos que recibimos sobre denuncias nuevas contienen solo la referencia y la categoría, nunca su contenido. No vendemos datos personales, no mostramos anuncios ni te rastreamos en otras apps o webs.',
+        'Neon solo trata datos siguiendo nuestras instrucciones. Los avisos que recibimos sobre denuncias nuevas contienen solo la referencia y la categoría, nunca su contenido. No vendemos datos personales, no mostramos anuncios ni te rastreamos en otras apps o webs.',
       ],
     },
     {

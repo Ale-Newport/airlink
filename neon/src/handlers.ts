@@ -2,8 +2,7 @@
  * The moderation API's request handlers, independent of the runtime: they take
  * a web-standard Request and the database as a parameter, so the same code is
  * unit-tested with a fake database and served by the Neon Function
- * (src/index.ts). Behaviour and wire format are those of the Supabase Edge
- * Functions they replace; the contract is docs/moderation/BACKEND.md.
+ * (src/index.ts). The contract is docs/moderation/BACKEND.md.
  */
 import { canonicalJson, signedBytes } from './shared/canonical.ts';
 import { fromBase64, peerIdFromPublicKey, signerFromSeed, toBase64, verifyEd25519 } from './shared/crypto.ts';
