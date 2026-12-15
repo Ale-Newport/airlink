@@ -167,7 +167,7 @@
       $('code-form').hidden = false;
       $('code').value = '';
       $('code').focus();
-      notice(`If ${email} is a moderator account, an email with a 6-digit code is on its way (check spam too).`);
+      notice(`If ${email} is a moderator account, an email from Neon Auth (auth@mail.myneon.app) with a 6-digit code is on its way (check spam too). Use the newest one: each new code replaces the last, and it expires after 5 minutes.`);
     } catch (e) {
       notice(`Could not send a code: ${e.message}`, 'error');
     }
