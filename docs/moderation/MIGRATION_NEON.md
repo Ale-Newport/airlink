@@ -78,7 +78,9 @@ proxies (`supabase/functions/moderation-{report,list}`):
   the alerts now. The Supabase database is a frozen copy and receives no writes.
 
 Build 13 and later talk to Neon directly (`packages/config/src/services.ts`)
-and send no Supabase key.
+and send no Supabase key. Build 13 was uploaded to App Store Connect on
+2026-12-15; its bundle was checked to contain the Neon URL and no Supabase
+address.
 
 **Limitation.** If the Supabase project is paused or deleted while someone
 still runs build 11 or 12, that build can no longer send reports or download
