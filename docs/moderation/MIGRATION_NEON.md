@@ -92,9 +92,9 @@ who move to build 13. Done:
 - `supabase/`, the `Moderation keepalive` workflow, the `MODERATION_URL`
   repository variable, the `apikey` support in the app and the website, and
   Supabase in the privacy policy were removed.
-- Left inert: the free Supabase project itself (no functions, jobs or
-  traffic; Supabase pauses an idle free project after a week). Deleting it
-  is the owner's call: `supabase projects delete uanempajbragtsfacdol`.
+- With the owner's confirmation, the Supabase project `uanempajbragtsfacdol`
+  itself was then deleted (permanent; its address answers 410 Gone). The
+  private backups above are the only remaining copy of its data.
 
 The `.gitleaks.toml` allowlist for the old publishable key stays: the key is
 still in the Git history, which CI scans.
