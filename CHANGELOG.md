@@ -26,7 +26,7 @@ marketing version.
 
 ### Security — dependency alerts
 
-- Patched releases of `ws`, `terser`, `minimatch`, `glob`, `css-what`,
+- Patched releases of `ws`, `terser`, `minimatch`, `semver`, `glob`, `css-what`,
   `image-size` and `test-exclude` are forced through pnpm overrides; Metro is
   patched to hand `image-size` 2 the bytes it now expects.
 - React Navigation moves to 7.5 / 7.21 / 7.23, which no longer depends on
