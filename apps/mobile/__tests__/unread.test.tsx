@@ -19,6 +19,7 @@
  *     phone whose owner said no to notifications, and of any older build.
  */
 import React from 'react';
+import { AppState } from 'react-native';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import App from '../App';
 import { AirLinkClient } from '../src/client/AirLinkClient.js';
@@ -197,6 +198,54 @@ test('the conversation on screen is not announced, and another one still is', as
   expect(announcements[0]?.threadId).toBe('conv-alan');
   expect(announcements[0]?.title).toBe(ALAN_NAME);
   expect(announcements[0]?.body).toBe('Your move.');
+});
+
+test('a conversation left open on a phone in a pocket still announces what arrives in it', async () => {
+  const client = await freshClient();
+  const centre = notificationCentreFor(client);
+  const conversationId = seedConversation(client, {
+    peerId: GRACE,
+    displayName: GRACE_NAME,
+    conversationId: 'conv-grace',
+    messageId: 'msg-1',
+    unread: false,
+  });
+  centre.refresh();
+  centre.setActiveConversation(GRACE);
+
+  const onScreen = AppState.currentState;
+  AppState.currentState = 'background';
+  try {
+    client.db.messages.insert({
+      id: 'msg-2',
+      conversationId,
+      senderPeerId: GRACE,
+      kind: 'text',
+      body: 'Where did you go?',
+      sentAt: Date.now(),
+      receivedAt: Date.now(),
+      status: 'delivered',
+      incrementUnread: true,
+    });
+    centre.refresh();
+  } finally {
+    AppState.currentState = onScreen;
+  }
+  expect(centre.announcements().map((entry) => entry.body)).toEqual(['Where did you go?']);
+});
+
+test('the first message of a new conversation is news, not history', async () => {
+  const client = await freshClient();
+  const centre = notificationCentreFor(client);
+  seedConversation(client, {
+    peerId: GRACE,
+    displayName: GRACE_NAME,
+    conversationId: 'conv-grace',
+    messageId: 'msg-1',
+    unread: true,
+  });
+  centre.refresh();
+  expect(centre.announcements()).toHaveLength(1);
 });
 
 test('our own messages never announce themselves', async () => {

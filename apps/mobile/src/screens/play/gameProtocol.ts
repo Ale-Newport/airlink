@@ -123,7 +123,7 @@ export function decodeInvite(value: CborValue | null): GameInvite | null {
  * The asking phone stops asking at the same moment, so the two sides agree
  * about when a question has gone stale without having to say so.
  */
-export const INVITE_LIFETIME_MS = 45_000;
+export const INVITE_LIFETIME_MS = 120_000;
 
 /** A short acknowledgement carrying only the thing being acknowledged. */
 export function encodeAck(id: string): CborValue {

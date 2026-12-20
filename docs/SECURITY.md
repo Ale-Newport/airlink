@@ -39,7 +39,9 @@ Deliberately **not** used as an identifier: MAC address, IDFV, IDFA, ANDROID_ID,
 IMEI, phone number, email. There is no account and no server to have one on.
 
 The secret key is generated on device, stored in the platform keystore
-(Keychain on iOS, Keystore-backed on Android), and never leaves.
+(Keychain on iOS, Keystore-backed on Android), and never leaves. On iOS it is
+readable from the first unlock after a restart, so that a friend can reach a
+locked phone, and is excluded from backups and other devices.
 
 ---
 

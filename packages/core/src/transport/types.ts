@@ -248,6 +248,13 @@ export interface AdvertisementRecord {
   readonly protocolVersion: number;
   /** Rotating 6-byte token; recognisable only to peers we have paired with. */
   readonly token: Uint8Array;
+  /**
+   * The current token for EVERY friend, for a transport that is asked who it is
+   * rather than broadcasting it. An iPhone answers a read of its Bluetooth
+   * identity with one of these in turn, so whoever asks recognises it within a
+   * few reads instead of having to ask at the right four seconds.
+   */
+  readonly friendTokens?: readonly Uint8Array[];
   /** Optional short display name. Included only when the user opts in. */
   readonly displayName?: string;
   /**

@@ -103,6 +103,14 @@ export interface NearbyRegistryOptions {
   readonly clock: Clock;
   /** Resolve a rotating token to a known friend. */
   readonly resolveToken: TokenResolver;
+  /**
+   * Who was last known to be behind this handle, when the sighting itself does
+   * not say. A phone whose app is in the background advertises no name and no
+   * token, so a friend coming back into range looks like nobody at all until
+   * somebody connects and asks. A hint, exactly as a token is: it decides what
+   * a row is called, and the handshake decides who it really is.
+   */
+  readonly resolveEndpoint?: (transport: TransportKind, endpointId: string) => string | null;
   /** Look up a friend's stored display name, which beats an advertised one. */
   readonly friendName?: (peerId: string) => string | undefined;
   /**
@@ -184,7 +192,10 @@ export class NearbyRegistry {
   /** Feed in a discovery event from any transport. */
   observe(peer: DiscoveredPeer): void {
     const now = this.options.clock.now();
-    const resolvedPeerId = peer.advertisementToken ? this.options.resolveToken(peer.advertisementToken) : null;
+    const resolvedPeerId =
+      (peer.advertisementToken ? this.options.resolveToken(peer.advertisementToken) : null) ??
+      this.options.resolveEndpoint?.(peer.transport, peer.endpointId) ??
+      null;
     const tokenHex = peer.advertisementToken?.length ? toHex(peer.advertisementToken) : null;
     const discoveryId = isValidDiscoveryId(peer.discoveryId) ? peer.discoveryId : null;
     const endpointKey = `${peer.transport}:${peer.endpointId}`;
@@ -398,8 +409,16 @@ export class NearbyRegistry {
       if (entry.peerId !== identifier && entry.installationId !== identifier && entry.key !== identifier) continue;
       if (entry.connected === connected) continue;
       entry.connected = connected;
+      entry.lastSeenAt = this.options.clock.now();
+      if (!connected) {
+        // They were here until this instant - a live session is better evidence
+        // than any advertisement. Their sightings may be minutes old, because
+        // nothing refreshes them while connected, and without this the next
+        // sweep threw the row away: the friend vanished from the list, and the
+        // redial that was about to start had no endpoint left to dial.
+        for (const sighting of entry.sightings.values()) sighting.lastSeenAt = entry.lastSeenAt;
+      }
       if (connected) {
-        entry.lastSeenAt = this.options.clock.now();
         // A connected peer is, by definition, a real one.
         this.setResolution(entry, PeerResolution.DISCOVERED_VALID);
       }
@@ -494,6 +513,36 @@ export class NearbyRegistry {
     }
     const first = entry.sightings.values().next().value as Sighting | undefined;
     return first ? { transport: first.transport, endpointId: first.endpointId } : null;
+  }
+
+  /**
+   * Every way to reach a peer, best first: in the order preferred, but with
+   * anything not seen lately after everything that has been.
+   */
+  endpointsFor(
+    key: string,
+    preference: readonly TransportKind[],
+  ): { transport: TransportKind; endpointId: string; fresh: boolean }[] {
+    const entry = this.entries.get(key) ?? this.findByIdentity(key, key);
+    if (!entry) return [];
+    const now = this.options.clock.now();
+    const rank = (transport: TransportKind): number => {
+      const index = preference.indexOf(transport);
+      return index < 0 ? preference.length : index;
+    };
+    return [...entry.sightings.values()]
+      .map(({ transport, endpointId, lastSeenAt }) => ({
+        transport,
+        endpointId,
+        fresh: now - lastSeenAt <= this.staleAfterMs,
+      }))
+      .sort((a, b) => Number(b.fresh) - Number(a.fresh) || rank(a.transport) - rank(b.transport));
+  }
+
+  /** Who is listed behind this handle, if they have an identity. */
+  peerIdAt(transport: TransportKind, endpointId: string): string | null {
+    const key = this.endpointIndex.get(`${transport}:${endpointId}`);
+    return (key ? this.entries.get(key)?.peerId : null) ?? null;
   }
 
   /** The row for a peer, by any of its names. */

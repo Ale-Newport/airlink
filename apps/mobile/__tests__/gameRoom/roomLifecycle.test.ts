@@ -97,7 +97,7 @@ describe('an invitation', () => {
     const h = await mountRoom(p.A, { peerKey: p.idB, gameId: 'tic-tac-toe', gameSessionId: 'gx', isHost: true });
     await tick(p.clock, 2000);
     expect(centreB.list()).toHaveLength(1);
-    await tick(p.clock, 46000, 500);
+    await tick(p.clock, 122000, 500);
     expect(h.result.current.phase).toBe(RoomPhase.UNANSWERED);
     expect(centreB.list()).toHaveLength(0);
     await h.unmount();
@@ -130,7 +130,7 @@ describe('an invitation', () => {
     const p = await twoPhones();
     fakeTimers();
     const a = await mountRoom(p.A, { peerKey: p.idB, gameId: 'tic-tac-toe', gameSessionId: 'ga', isHost: true });
-    await tick(p.clock, 47000, 500);
+    await tick(p.clock, 123000, 500);
     expect(a.result.current.phase).toBe(RoomPhase.UNANSWERED);
     // Now B opens the same game for A. 'gb' > 'ga', but B no longer holds A's
     // expired invitation, so B will never join 'ga': A must be asked.

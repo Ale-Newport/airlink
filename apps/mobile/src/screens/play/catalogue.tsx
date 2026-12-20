@@ -55,7 +55,9 @@ export function availabilityFor(
   if (!client || !peerKey) return { playable: false, reason: playText.tabs.notConnected };
 
   const handle = client.peer(peerKey);
-  if (!handle || handle.session.state !== ConnectionState.CONNECTED) {
+  // Between links counts: the invitation waits for the next one, which comes.
+  const { state } = handle?.session ?? {};
+  if (!handle || (state !== ConnectionState.CONNECTED && state !== ConnectionState.RECONNECTING)) {
     return { playable: false, reason: playText.tabs.notConnected };
   }
 

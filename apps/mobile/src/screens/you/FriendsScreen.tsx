@@ -101,6 +101,8 @@ export function FriendsScreen(): React.JSX.Element {
           onPress: () => {
             try {
               client.trustStore.remove(friend.peerId);
+              // Says goodbye too, so their phone stops coming back by itself.
+              void client.disconnect(friend.peerId).catch(() => undefined);
               haptic('warning');
             } catch {
               // Naming the friend and saying nothing changed is the whole

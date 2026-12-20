@@ -224,6 +224,8 @@ export function useConversation(peerKey: string, fallbackName: string): Conversa
     dependsOn(version);
     if (!centre || !peerId) return live?.connection ?? ConnectionState.DISCONNECTED;
     const fromSession = centre.connectionFor(peerId);
+    // A friend's row has the link's comings and goings smoothed out of it.
+    if (fromSession !== ConnectionState.CONNECTED && live?.isFriend) return live.connection;
     // The session is the truth while one exists; the nearby list is what is
     // left to say when there is none.
     return fromSession === ConnectionState.DISCONNECTED ? live?.connection ?? fromSession : fromSession;

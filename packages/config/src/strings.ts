@@ -79,7 +79,7 @@ export const strings = {
     confirmYes: 'They match',
     confirmNo: "They don't match",
     pairingRequestTitle: (name: string): string => `${name} wants to connect`,
-    keepAppOpen: `Keep ${brand.name} open to stay connected.`,
+    keepAppOpen: `You can leave ${brand.name} and friends nearby will still reach you. Just don't swipe it closed.`,
   },
 
   chat: {

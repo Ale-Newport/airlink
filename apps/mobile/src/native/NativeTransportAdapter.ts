@@ -11,11 +11,13 @@
  * `NativeTransport` per kind, one `NativeLink` per open link - is what lets the
  * core keep its clean per-transport abstraction.
  */
+import { Platform } from 'react-native';
 import {
   LinkState,
   SendMode,
   TransportKind,
   TypedEmitter,
+  concatBytes,
   fromBase64,
   isValidDiscoveryId,
   toBase64,
@@ -322,10 +324,18 @@ class NativeTransport implements Transport {
     this.events.emit('availabilityChanged', { availability: this.availabilityState });
   }
 
+  /**
+   * Only an iPhone's Bluetooth is READ for its identity; every other radio puts
+   * one token in a broadcast, where there is room for exactly one.
+   */
+  private get answersWhoItIs(): boolean {
+    return this.kind === TransportKind.BLE && Platform.OS === 'ios';
+  }
+
   async startAdvertising(record: AdvertisementRecord): Promise<void> {
     await NativeAirLinkTransport.startAdvertising(
       this.kind,
-      toBase64(record.token),
+      toBase64(this.answersWhoItIs && record.friendTokens?.length ? concatBytes(...record.friendTokens) : record.token),
       record.displayName ?? '',
       record.discoveryId ?? '',
     );

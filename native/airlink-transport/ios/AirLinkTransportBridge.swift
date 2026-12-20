@@ -38,9 +38,47 @@ import UIKit
     private var linkOwners: [String: TransportKind] = [:]
     private var configuration: TransportConfiguration?
     private var started = false
+    /// Main thread only.
+    private var farewell: UIBackgroundTaskIdentifier = .invalid
 
     private override init() {
         super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(appDidEnterBackground),
+                           name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(appWillEnterForeground),
+                           name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    // MARK: - Leaving the screen
+
+    /**
+     * Ask for the few seconds it takes to leave properly.
+     *
+     * Wi-Fi dies with the app's time on screen and Bluetooth does not, so a
+     * conversation running over Wi-Fi has to be moved before iOS suspends the
+     * process. Without this, that is almost immediately, and the other person
+     * sees the connection drop because somebody checked the time.
+     */
+    @objc private func appDidEnterBackground() {
+        endFarewell()
+        farewell = UIApplication.shared.beginBackgroundTask(withName: "AirLink moves to Bluetooth") { [weak self] in
+            self?.endFarewell()
+        }
+        let task = farewell
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+            if self?.farewell == task { self?.endFarewell() }
+        }
+    }
+
+    @objc private func appWillEnterForeground() {
+        endFarewell()
+    }
+
+    private func endFarewell() {
+        guard farewell != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(farewell)
+        farewell = .invalid
     }
 
     // MARK: - Registration

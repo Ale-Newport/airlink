@@ -1,5 +1,6 @@
 import Foundation
 import CoreBluetooth
+import UIKit
 
 /**
  * Bluetooth Low Energy transport.
@@ -26,8 +27,16 @@ import CoreBluetooth
  *    PSM travels in a GATT characteristic. If it breaks at any point the link
  *    drops back to GATT without closing - the session above must never notice.
  *
+ * IN THE BACKGROUND only GATT counts. iOS wakes a suspended app for a write, a
+ * notification or a connection, and for nothing that arrives on an L2CAP
+ * channel: a phone in a pocket with the channel open receives a message and
+ * never finds out. So the channel is closed whenever the app leaves the screen
+ * and opened again when it returns, and a connection that drops is left as a
+ * standing request with the radio (see `standing`), which is the one thing iOS
+ * will wake this app to complete.
+ *
  * WHAT THIS FILE DOES NOT DO. It does not parse a payload, add a header, decide
- * when to reconnect, or hold a key. Datagrams are opaque; state is reported; the
+ * who to talk to, or hold a key. Datagrams are opaque; state is reported; the
  * protocol lives in @airlink/core.
  *
  * THREADING. CoreBluetooth gets its own serial queue and every mutable field
@@ -85,6 +94,15 @@ final class BleTransport: NSObject, AirLinkTransport {
     /// only re-report a peer this often unless its signal moved meaningfully.
     private static let rediscoveryThrottleMs: Double = 2_000
     private static let rssiChangeThreshold = 6
+    /// The same question in the background, where iOS reports each phone once
+    /// per scan: silence says nothing there, so it is not read as absence.
+    private static let backgroundDiscoveryExpiryMs: Double = 600_000
+    /// Pause before asking again for an L2CAP channel that went away, doubling
+    /// to the ceiling. The usual reason is that the other phone left its app.
+    private static let fastPathRetryMs: Double = 15_000
+    private static let fastPathRetryCeilingMs: Double = 240_000
+    /// A channel that lasted this long was a working one, not a doomed retry.
+    private static let fastPathProvenMs: Double = 60_000
 
     /// Ceiling on datagrams queued for one link, and on their total size. A
     /// stalled radio must cost a bounded amount of memory, not all of it.
@@ -118,7 +136,24 @@ final class BleTransport: NSObject, AirLinkTransport {
     private var serviceAdded = false
 
     private var wantsAdvertising = false
-    private var advertisedToken = Data()
+    /// One entry per friend, each `tokenLength` bytes. Read out one at a time.
+    private var advertisedTokens: [Data] = []
+    private var tokensSetAt: CFAbsoluteTime = 0
+    private static let tokenLength = 6
+    /// JavaScript refreshes the tokens every few seconds while it runs, so ones
+    /// older than this were left by an app that has been asleep, and may have
+    /// rotated out of the window in which a friend would recognise them.
+    private static let tokenStaleMs: Double = 60_000
+    /// How long a read waits for JavaScript to wake up and replace them. A
+    /// suspended app does it at once; one iOS has just relaunched has a whole
+    /// bundle to load first. Shorter than the reader's own patience.
+    private static let tokenRefreshWaitMs = 5_000
+    /// Where each reader has got to, and the record it is part way through.
+    private var identityReaders: [UUID: (next: Int, record: Data)] = [:]
+    private var waitingReads: [CBATTRequest] = []
+    private var waitingReadsTimer: DispatchSourceTimer?
+    /// Subscriptions that outlived the previous run of this app.
+    private var restoredCentrals: [CBCentral] = []
     private var advertisedName = ""
     /// See `DiscoveredEndpoint.discoveryId`. Constant for this app run.
     private var advertisedDiscoveryId = ""
@@ -169,7 +204,7 @@ final class BleTransport: NSObject, AirLinkTransport {
     /// recognised as the probe's own and not read as the real link dropping.
     private var probeHangups: Set<UUID> = []
     private static let maxConcurrentIdentityProbes = 2
-    private static let identityProbeTimeoutMs = 6_000
+    private static let identityProbeTimeoutMs = 10_000
     private static let identityProbeCooldownMs = 60_000
     /// How long an identity read stays good enough not to ask again. A phone
     /// with several friends broadcasts each friend's token in turn, so one
@@ -177,6 +212,34 @@ final class BleTransport: NSObject, AirLinkTransport {
     /// rotate every five minutes. Asking again now and then is what lets a
     /// friend be recognised over Bluetooth alone.
     private static let identityRefreshMs = 120_000
+    /// How long a finished probe keeps its connection for a `connect()` to take
+    /// over. Hanging up and dialling again is cheap on screen and may be
+    /// impossible off it, where this connection is what woke the app.
+    private static let probeHoldMs = 4_000
+    private static let backgroundProbeHoldMs = 8_000
+    /// Reads per probe: one token each, as many as a phone can have on offer.
+    private static let maxIdentityReads = 32
+
+    /// Probes that have their answer and are only holding the connection.
+    private var heldProbes: Set<UUID> = []
+    /// Tokens each probe has been given, so it can tell when they come round.
+    private var probeTokens: [UUID: [Data]] = [:]
+
+    /*
+     * Connections iOS has been asked to complete whenever it can.
+     *
+     * A connection request with no timeout survives this app being suspended
+     * and, through state restoration, being thrown out of memory. When the
+     * other phone comes back within range iOS connects and wakes the app,
+     * which nothing else on this platform does reliably with the screen off.
+     * Oldest first; bounded, because each one is a filter in the controller.
+     */
+    private var standing: [UUID] = []
+    private static let maxStanding = 16
+
+    // MARK: - App state
+
+    private var isBackground = false
 
     // MARK: - Links
 
@@ -226,6 +289,57 @@ final class BleTransport: NSObject, AirLinkTransport {
             false, .permissionNotRequested, "Bluetooth has not been switched on for AirLink yet."
         )
         super.init()
+        watchAppState()
+    }
+
+    // MARK: - App state changes
+
+    private func watchAppState() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(appDidEnterBackground),
+                           name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(appWillEnterForeground),
+                           name: UIApplication.willEnterForegroundNotification, object: nil)
+        DispatchQueue.main.async { [weak self] in
+            let background = UIApplication.shared.applicationState == .background
+            self?.queue.async { self?.setBackground(background) }
+        }
+    }
+
+    @objc private func appDidEnterBackground() {
+        queue.async { [weak self] in self?.setBackground(true) }
+    }
+
+    @objc private func appWillEnterForeground() {
+        queue.async { [weak self] in self?.setBackground(false) }
+    }
+
+    private func setBackground(_ background: Bool) {
+        guard background != isBackground else { return }
+        isBackground = background
+        log("info", background ? "app left the screen" : "app is back on screen")
+
+        if background {
+            for link in Array(links.values) where link.fastPath == .active || link.fastPath == .opening {
+                abandonFastPath(link, reason: "the app left the screen")
+            }
+            for held in unmatchedInboundChannels.values {
+                discard(channel: held.channel, why: "the app left the screen")
+            }
+            unmatchedInboundChannels.removeAll()
+        } else {
+            let now = CFAbsoluteTimeGetCurrent()
+            for link in links.values {
+                link.fastPathRetryAt = 0
+                link.fastPathRetryMs = 0
+            }
+            // Nobody was reporting sightings while this was off screen. Give the
+            // fresh scan its chance before anyone is declared gone.
+            for endpointId in Array(discovered.keys) { discovered[endpointId]?.lastSeen = now }
+        }
+        // A new scan either way: it is what makes iOS report phones it has
+        // already reported, and in the background it reports each only once.
+        applyScanState()
     }
 
     // MARK: - Availability
@@ -380,6 +494,12 @@ final class BleTransport: NSObject, AirLinkTransport {
         for identifier in Array(identityProbes.keys) { endIdentityProbe(identifier, disconnect: true) }
         lastProbeAt.removeAll()
         probeHangups.removeAll()
+        heldProbes.removeAll()
+        probeTokens.removeAll()
+        for identifier in Array(standing) { endStanding(identifier, cancel: true) }
+        answerWaitingReads()
+        identityReaders.removeAll()
+        restoredCentrals.removeAll()
 
         // Snapshotted because closeLink removes from `links`, and mutating a
         // dictionary through its own iterator is undefined behaviour.
@@ -422,7 +542,8 @@ final class BleTransport: NSObject, AirLinkTransport {
         l2capPublishInFlight = false
         wantsAdvertising = false
         wantsScanning = false
-        advertisedToken = Data()
+        advertisedTokens.removeAll()
+        tokensSetAt = 0
         advertisedName = ""
         advertisedDiscoveryId = ""
         broadcastName = nil
@@ -440,11 +561,20 @@ final class BleTransport: NSObject, AirLinkTransport {
         try requireUsableRadio()
         queue.async { [self] in
             wantsAdvertising = true
-            advertisedToken = token
+            advertisedTokens = Self.split(token)
+            tokensSetAt = CFAbsoluteTimeGetCurrent()
             advertisedName = displayName
             advertisedDiscoveryId = discoveryId
+            answerWaitingReads()
             applyAdvertisingState()
         }
+    }
+
+    /// Every friend's token arrives in one blob, because the bridge carries one.
+    private static func split(_ blob: Data) -> [Data] {
+        guard blob.count > tokenLength, blob.count % tokenLength == 0 else { return blob.isEmpty ? [] : [blob] }
+        let bytes = [UInt8](blob)
+        return stride(from: 0, to: bytes.count, by: tokenLength).map { Data(bytes[$0 ..< $0 + tokenLength]) }
     }
 
     func stopAdvertising() {
@@ -624,15 +754,20 @@ final class BleTransport: NSObject, AirLinkTransport {
                 self.failConnect(link, error: AirLinkError.timeout("connecting to \(endpointId)"))
             }
 
-            // Deliberately no auto-reconnect option: whether and when to
-            // reconnect is a decision for the session layer, not the radio.
-            manager.connect(peripheral, options: nil)
+            // Already up when a probe or a standing request brought it up, and
+            // then there is no second didConnect to wait for.
+            if peripheral.state == .connected, let serviceUUID {
+                peripheral.discoverServices([serviceUUID])
+            } else {
+                manager.connect(peripheral, options: nil)
+            }
         }
     }
 
     func disconnect(linkId: String, reason: String) {
         queue.async { [self] in
             guard let link = links[linkId] else { return } // already gone: not an error
+            if let identifier = UUID(uuidString: link.endpointId) { endStanding(identifier, cancel: false) }
             closeLink(link, state: .closed, reason: reason.isEmpty ? "closed by request" : reason, notify: true)
         }
     }
@@ -851,6 +986,7 @@ final class BleTransport: NSObject, AirLinkTransport {
         link.state = .connected
         link.connectTimer?.cancel()
         link.connectTimer = nil
+        if let identifier = UUID(uuidString: link.endpointId) { endStanding(identifier, cancel: link.role == .peripheral) }
 
         let size = link.currentDatagramSize
         link.reportedDatagramSize = size
@@ -897,6 +1033,13 @@ final class BleTransport: NSObject, AirLinkTransport {
         link.connectCompletion = nil
         closeLink(link, state: .failed, reason: (error as? AirLinkError)?.message ?? error.localizedDescription, notify: true)
         completion?(.failure(error))
+
+        // Closing it withdrew the connection request. Somebody this app was
+        // waiting for is still being waited for, and off screen the radio is
+        // the only one that can do the waiting.
+        if let identifier = UUID(uuidString: link.endpointId), standing.contains(identifier) || isBackground {
+            stand(by: identifier)
+        }
     }
 
     /// The single exit for a link. Idempotent, so a disconnect racing a
@@ -974,6 +1117,49 @@ final class BleTransport: NSObject, AirLinkTransport {
         completion?(.failure(AirLinkError.failed(reason)))
     }
 
+    // MARK: - Standing connections
+
+    /// Ask iOS to connect to this phone whenever it next can, however long that
+    /// takes, and wake the app when it does.
+    private func stand(by identifier: UUID) {
+        guard let manager = centralManager, manager.state == .poweredOn,
+              linkIdByPeripheral[identifier] == nil else { return }
+        guard let peripheral = knownPeripherals[identifier]
+            ?? manager.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
+        knownPeripherals[identifier] = peripheral
+        peripheral.delegate = self
+
+        standing.removeAll { $0 == identifier }
+        standing.append(identifier)
+        if standing.count > Self.maxStanding, let oldest = standing.first { endStanding(oldest, cancel: true) }
+        manager.connect(peripheral, options: nil)
+    }
+
+    /// A request made right after cancelling another to the same phone can be
+    /// swallowed by the cancellation. This asks again once that has landed.
+    private func renewStanding(_ identifier: UUID) {
+        guard standing.contains(identifier) else { return }
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.standing.contains(identifier) else { return }
+            self.stand(by: identifier)
+        }
+    }
+
+    private func endStanding(_ identifier: UUID, cancel: Bool) {
+        guard let index = standing.firstIndex(of: identifier) else { return }
+        standing.remove(at: index)
+        guard cancel, linkIdByPeripheral[identifier] == nil, identityProbes[identifier] == nil,
+              let peripheral = knownPeripherals[identifier],
+              let manager = centralManager, manager.state == .poweredOn else { return }
+        manager.cancelPeripheralConnection(peripheral)
+    }
+
+    /// After a connection ended by itself: keep the door open, and look again.
+    private func recoverFromLoss(of link: BleLink) {
+        if let identifier = UUID(uuidString: link.endpointId) { stand(by: identifier) }
+        if isBackground { applyScanState() }
+    }
+
     private func activeLink(forPeripheral identifier: UUID) -> BleLink? {
         guard let id = linkIdByPeripheral[identifier] else { return nil }
         return links[id]
@@ -989,6 +1175,11 @@ final class BleTransport: NSObject, AirLinkTransport {
     /// Central side: the peer told us its PSM, so try the fast path.
     private func beginL2CAPUpgrade(_ link: BleLink) {
         guard link.fastPath == .none, link.remotePSM != 0, let peripheral = link.peripheral else { return }
+        guard !isBackground else {
+            // Housekeeping opens it when the app is back on screen.
+            link.fastPath = .unavailable
+            return
+        }
         link.fastPath = .opening
         link.l2capTimer = makeTimer(afterMs: Self.l2capOpenTimeoutMs) { [weak self, weak link] in
             guard let self, let link, link.fastPath == .opening else { return }
@@ -1045,6 +1236,7 @@ final class BleTransport: NSObject, AirLinkTransport {
     private func activatePendingFastPath(_ link: BleLink) {
         guard link.fastPath == .opening, let session = link.l2cap else { return }
         link.fastPath = .active
+        link.fastPathActiveSince = CFAbsoluteTimeGetCurrent()
         announceDatagramSize(link)
         log("info", "link \(link.id): L2CAP active on PSM \(session.psm), datagrams up to \(BleL2CAPSession.maxDatagramSize) bytes")
     }
@@ -1064,8 +1256,29 @@ final class BleTransport: NSObject, AirLinkTransport {
             session.close(reason: reason)
             return
         }
+        fastPathEnded(link)
         announceDatagramSize(link)
         log("warn", "link \(link.id): staying on GATT - \(reason)")
+    }
+
+    /// The channel is gone and the link is not. The phone that dialled asks for
+    /// another one later; the phone that was dialled is ready for it to.
+    private func fastPathEnded(_ link: BleLink) {
+        let now = CFAbsoluteTimeGetCurrent()
+        let proven = link.fastPathActiveSince > 0 && (now - link.fastPathActiveSince) * 1000 >= Self.fastPathProvenMs
+        link.fastPathActiveSince = 0
+        link.fastPathRetryMs = proven || link.fastPathRetryMs == 0
+            ? Self.fastPathRetryMs
+            : min(link.fastPathRetryMs * 2, Self.fastPathRetryCeilingMs)
+        link.fastPathRetryAt = now + link.fastPathRetryMs / 1000
+        if link.role == .peripheral { link.fastPath = .none }
+    }
+
+    private func retryFastPath(_ link: BleLink, now: CFAbsoluteTime) {
+        guard !isBackground, link.role == .central, link.opened, link.remotePSM != 0,
+              link.fastPath == .unavailable, link.l2cap == nil, now >= link.fastPathRetryAt else { return }
+        link.fastPath = .none
+        beginL2CAPUpgrade(link)
     }
 
     /// The fast path died under traffic. The link does not: GATT still works,
@@ -1085,6 +1298,7 @@ final class BleTransport: NSObject, AirLinkTransport {
         // whatever it did not settle is in `unsent`, and this function owns it.
         link.fastPathInFlight = 0
         link.fastPathStallTicks = 0
+        fastPathEnded(link)
 
         // Back onto the GATT queue, in order, ahead of anything queued since.
         // These provably never reached the peer, so this cannot duplicate.
@@ -1148,9 +1362,10 @@ final class BleTransport: NSObject, AirLinkTransport {
 
         // Peers whose advertisements stopped. A peer we hold a link to is never
         // reported lost: the link is better evidence than the beacon.
+        let expiryMs = isBackground ? Self.backgroundDiscoveryExpiryMs : Self.discoveryExpiryMs
         var expired: [DiscoveryRecord] = []
         for (endpointId, record) in Array(discovered) {
-            guard (now - record.lastSeen) * 1000 > Self.discoveryExpiryMs else { continue }
+            guard (now - record.lastSeen) * 1000 > expiryMs else { continue }
             if let identifier = UUID(uuidString: endpointId), linkIdByPeripheral[identifier] != nil { continue }
             expired.append(record)
             discovered.removeValue(forKey: endpointId)
@@ -1212,6 +1427,7 @@ final class BleTransport: NSObject, AirLinkTransport {
                 peripheral.readRSSI()
             }
             refreshGattDatagramSize(link)
+            retryFastPath(link, now: now)
 
             let elapsed = max(0.001, now - link.lastThroughputSample)
             let instant = link.throughputWindowBytes / elapsed
@@ -1239,7 +1455,9 @@ final class BleTransport: NSObject, AirLinkTransport {
         guard knownPeripherals.count > Self.maxCachedPeripherals else { return }
         for identifier in Array(knownPeripherals.keys) {
             guard discovered[identifier.uuidString] == nil,
-                  linkIdByPeripheral[identifier] == nil else { continue }
+                  linkIdByPeripheral[identifier] == nil,
+                  identityProbes[identifier] == nil,
+                  !standing.contains(identifier) else { continue }
             knownPeripherals.removeValue(forKey: identifier)
         }
     }
@@ -1378,6 +1596,8 @@ extension BleTransport: CBCentralManagerDelegate {
         switch central.state {
         case .poweredOn:
             applyScanState()
+            // The radio forgets every request when it goes off.
+            for identifier in standing { stand(by: identifier) }
         default:
             // The radio going away mid-session is a clean state event, not a
             // crash and not silence. Central-role links are gone; peripheral-role
@@ -1417,6 +1637,11 @@ extension BleTransport: CBCentralManagerDelegate {
                 self.closeLink(link, state: .failed, reason: "restored link never became usable", notify: true)
             }
             if let serviceUUID { peripheral.discoverServices([serviceUUID]) }
+        }
+        // A request that was still waiting when the app was thrown out of memory
+        // is still waiting now. Remember that it is ours.
+        for peripheral in restored where peripheral.state == .connecting {
+            if !standing.contains(peripheral.identifier) { standing.append(peripheral.identifier) }
         }
         if (dict[CBCentralManagerRestoredStateScanServicesKey] as? [CBUUID])?.isEmpty == false {
             wantsScanning = true
@@ -1478,7 +1703,9 @@ extension BleTransport: CBCentralManagerDelegate {
         }
         guard identityProbes[identifier] == nil else { return }
         guard linkIdByPeripheral[identifier] == nil else { return }
-        guard identityProbes.count < Self.maxConcurrentIdentityProbes else { return }
+        // One asked for and not yet connected is the standing request's to finish.
+        guard !standing.contains(identifier) || peripheral.state != .connected else { return }
+        guard identityProbes.count - heldProbes.count < Self.maxConcurrentIdentityProbes else { return }
         guard serviceUUID != nil, let manager = centralManager, manager.state == .poweredOn else { return }
 
         // A peer that does not answer must not be dialled in a loop: it is
@@ -1487,16 +1714,31 @@ extension BleTransport: CBCentralManagerDelegate {
         if let last = lastProbeAt[identifier], (now - last) * 1000 < Double(Self.identityProbeCooldownMs) {
             return
         }
-        lastProbeAt[identifier] = now
+        armIdentityProbe(identifier)
+        peripheral.delegate = self
+        manager.connect(peripheral, options: nil)
+        log("debug", "identity probe dialling \(identifier.uuidString)")
+    }
 
+    private func armIdentityProbe(_ identifier: UUID) {
+        lastProbeAt[identifier] = CFAbsoluteTimeGetCurrent()
+        identityProbes[identifier]?.cancel()
         identityProbes[identifier] = makeTimer(afterMs: Self.identityProbeTimeoutMs) { [weak self] in
             guard let self else { return }
             self.log("info", "identity probe timed out for \(identifier.uuidString)")
             self.endIdentityProbe(identifier, disconnect: true)
         }
-        peripheral.delegate = self
-        manager.connect(peripheral, options: nil)
-        log("debug", "identity probe dialling \(identifier.uuidString)")
+    }
+
+    /// The probe knows who this is. Keep the line open a moment for the layer
+    /// above to take it, then hang up.
+    private func holdIdentityProbe(_ identifier: UUID) {
+        guard let timer = identityProbes[identifier] else { return }
+        timer.cancel()
+        heldProbes.insert(identifier)
+        identityProbes[identifier] = makeTimer(afterMs: isBackground ? Self.backgroundProbeHoldMs : Self.probeHoldMs) { [weak self] in
+            self?.endIdentityProbe(identifier, disconnect: true)
+        }
     }
 
     private func isProbing(_ identifier: UUID) -> Bool {
@@ -1508,6 +1750,10 @@ extension BleTransport: CBCentralManagerDelegate {
     private func endIdentityProbe(_ identifier: UUID, disconnect: Bool) {
         guard let timer = identityProbes.removeValue(forKey: identifier) else { return }
         timer.cancel()
+        heldProbes.remove(identifier)
+        probeTokens.removeValue(forKey: identifier)
+        // Still only a request, and one that is meant to stay.
+        guard !standing.contains(identifier) else { return }
         guard disconnect, linkIdByPeripheral[identifier] == nil,
               let peripheral = knownPeripherals[identifier], let manager = centralManager else { return }
         probeHangups.insert(identifier)
@@ -1516,6 +1762,14 @@ extension BleTransport: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard let serviceUUID else { return }
+        // A standing request came through, possibly in the middle of the night.
+        // Find out who it is at once; the layer above takes it from there.
+        if standing.contains(peripheral.identifier) {
+            endStanding(peripheral.identifier, cancel: false)
+            if activeLink(forPeripheral: peripheral.identifier) == nil, !isProbing(peripheral.identifier) {
+                armIdentityProbe(peripheral.identifier)
+            }
+        }
         // A probe has no link behind it - it is a connection made only to read
         // the identity characteristic - so it takes the same first step.
         guard activeLink(forPeripheral: peripheral.identifier) != nil || isProbing(peripheral.identifier) else { return }
@@ -1525,6 +1779,7 @@ extension BleTransport: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         endIdentityProbe(peripheral.identifier, disconnect: false)
+        renewStanding(peripheral.identifier)
         guard let link = activeLink(forPeripheral: peripheral.identifier) else { return }
         failConnect(link, error: AirLinkError.failed(error?.localizedDescription ?? "connection failed"))
     }
@@ -1552,6 +1807,7 @@ extension BleTransport: CBCentralManagerDelegate {
         // The probe disconnects on purpose when it has what it came for; this
         // also catches the peer walking away mid-probe.
         endIdentityProbe(peripheral.identifier, disconnect: false)
+        renewStanding(peripheral.identifier)
 
         // This callback is the answer to a hang-up a PROBE asked for. If the
         // user pressed Connect in the meantime there is a real link on this
@@ -1571,6 +1827,7 @@ extension BleTransport: CBCentralManagerDelegate {
         let detail = error?.localizedDescription ?? (isReconnecting ? "peer disconnected, stack is retrying" : "peer disconnected")
         if link.opened {
             closeLink(link, state: .closed, reason: detail, notify: true)
+            recoverFromLoss(of: link)
         } else {
             failConnect(link, error: AirLinkError.failed(detail))
         }
@@ -1668,9 +1925,11 @@ extension BleTransport: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         if isProbing(peripheral.identifier), activeLink(forPeripheral: peripheral.identifier) == nil {
-            defer { endIdentityProbe(peripheral.identifier, disconnect: true) }
             guard error == nil, characteristic.uuid == identityUUID,
-                  let value = characteristic.value, let record = BleIdentityRecord.decode(value) else { return }
+                  let value = characteristic.value, let record = BleIdentityRecord.decode(value) else {
+                endIdentityProbe(peripheral.identifier, disconnect: true)
+                return
+            }
             // The whole point of the exercise: the peer now has a name the
             // layer above can recognise, a token that identifies a friend, and
             // a discovery id that merges it with its other radios. The row
@@ -1682,6 +1941,17 @@ extension BleTransport: CBPeripheralDelegate {
                 discoveryId: record.discoveryId,
                 rssi: 0
             )
+            // A phone with several friends answers each read with the next
+            // friend's token. Ours is one of them, so read until they repeat.
+            var seen = probeTokens[peripheral.identifier] ?? []
+            let wentRound = record.token.isEmpty || seen.contains(record.token)
+            seen.append(record.token)
+            probeTokens[peripheral.identifier] = seen
+            if wentRound || seen.count >= Self.maxIdentityReads {
+                holdIdentityProbe(peripheral.identifier)
+            } else {
+                peripheral.readValue(for: characteristic)
+            }
             return
         }
         guard let link = activeLink(forPeripheral: peripheral.identifier) else { return }
@@ -1767,6 +2037,7 @@ extension BleTransport: CBPeripheralDelegate {
         // The peer tore down and rebuilt its GATT database - usually the app
         // restarting. Our characteristic handles are stale, so the link is over.
         closeLink(link, state: .closed, reason: "peer restarted its Bluetooth service", notify: true)
+        recoverFromLoss(of: link)
     }
 
     /// Central side of the L2CAP upgrade. The Swift selector is
@@ -1805,6 +2076,7 @@ extension BleTransport: CBPeripheralManagerDelegate {
         switch peripheral.state {
         case .poweredOn:
             addServiceIfNeeded()
+            adoptRestoredCentrals()
         default:
             // Everything the peripheral manager owned is gone: services are
             // dropped, the PSM is unpublished, subscriptions are void.
@@ -1817,6 +2089,8 @@ extension BleTransport: CBPeripheralManagerDelegate {
                 discard(channel: held.channel, why: "Bluetooth went away")
             }
             unmatchedInboundChannels.removeAll()
+            waitingReads.removeAll()
+            identityReaders.removeAll()
             let reason = peripheral.state == .poweredOff ? "Bluetooth was switched off" : "Bluetooth became unavailable"
             for link in Array(links.values) where link.role == .peripheral {
                 closeLink(link, state: .failed, reason: reason, notify: true)
@@ -1838,6 +2112,7 @@ extension BleTransport: CBPeripheralManagerDelegate {
                     rxCharacteristic = mutable
                 } else if mutable.uuid == txUUID {
                     txCharacteristic = mutable
+                    restoredCentrals = mutable.subscribedCentrals ?? []
                 } else if mutable.uuid == identityUUID {
                     identityCharacteristic = mutable
                 }
@@ -1847,6 +2122,39 @@ extension BleTransport: CBPeripheralManagerDelegate {
             wantsAdvertising = true
         }
         log("info", "peripheral state restored")
+    }
+
+    /// Phones that stayed subscribed while this app was out of memory. iOS does
+    /// not say so again, so without this they could write to us and never be
+    /// answered.
+    private func adoptRestoredCentrals() {
+        let centrals = restoredCentrals
+        restoredCentrals.removeAll()
+        for central in centrals where activeLink(forCentral: central.identifier) == nil {
+            openPeripheralLink(to: central)
+        }
+    }
+
+    private func openPeripheralLink(to central: CBCentral) {
+        // The peer subscribing is the peripheral-side definition of "connected":
+        // it can now hear us, and it already knows how to write to us.
+        let link = BleLink(id: makeLinkId(), role: .peripheral, endpointId: central.identifier.uuidString)
+        link.subscribedCentral = central
+        link.gattDatagramSize = max(20, central.maximumUpdateValueLength)
+        links[link.id] = link
+        linkIdByCentral[central.identifier] = link.id
+
+        // Ask for the tightest connection interval the stack will give us. It is
+        // a hint, not a guarantee, and it is the single biggest lever on BLE
+        // latency that a peripheral has.
+        peripheralManager?.setDesiredConnectionLatency(.low, for: central)
+
+        openLink(link)
+
+        // A channel this peer opened before subscribing now has a home.
+        if let held = unmatchedInboundChannels.removeValue(forKey: central.identifier) {
+            adopt(channel: held.channel, for: link)
+        }
     }
 
     private func addServiceIfNeeded() {
@@ -1970,30 +2278,14 @@ extension BleTransport: CBPeripheralManagerDelegate {
             closeLink(existing, state: .closed, reason: "peer re-subscribed on a new connection", notify: true)
         }
 
-        // The peer subscribing is the peripheral-side definition of "connected":
-        // it can now hear us, and it already knows how to write to us.
-        let link = BleLink(id: makeLinkId(), role: .peripheral, endpointId: central.identifier.uuidString)
-        link.subscribedCentral = central
-        link.gattDatagramSize = max(20, central.maximumUpdateValueLength)
-        links[link.id] = link
-        linkIdByCentral[central.identifier] = link.id
-
-        // Ask for the tightest connection interval the stack will give us. It is
-        // a hint, not a guarantee, and it is the single biggest lever on BLE
-        // latency that a peripheral has.
-        peripheral.setDesiredConnectionLatency(.low, for: central)
-
-        openLink(link)
-
-        // A channel this peer opened before subscribing now has a home.
-        if let held = unmatchedInboundChannels.removeValue(forKey: central.identifier) {
-            adopt(channel: held.channel, for: link)
-        }
+        openPeripheralLink(to: central)
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
         guard characteristic.uuid == txUUID, let link = activeLink(forCentral: central.identifier) else { return }
+        identityReaders.removeValue(forKey: central.identifier)
         closeLink(link, state: .closed, reason: "peer unsubscribed", notify: true)
+        recoverFromLoss(of: link)
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
@@ -2001,18 +2293,58 @@ extension BleTransport: CBPeripheralManagerDelegate {
             peripheral.respond(to: request, withResult: .requestNotSupported)
             return
         }
+        // The continuation of a long read must come from the same record.
+        if request.offset > 0, let reader = identityReaders[request.central.identifier] {
+            answer(request, with: reader.record)
+            return
+        }
+        // This read may be what woke the app, and then the tokens are as old as
+        // its sleep. A friend would read one, not recognise it, and go away.
+        // JavaScript is waking too: give it a moment to hand over fresh ones.
+        let ageMs = (CFAbsoluteTimeGetCurrent() - tokensSetAt) * 1000
+        guard !advertisedDiscoveryId.isEmpty, ageMs < Self.tokenStaleMs else {
+            waitingReads.append(request)
+            if waitingReadsTimer == nil {
+                waitingReadsTimer = makeTimer(afterMs: Self.tokenRefreshWaitMs) { [weak self] in
+                    self?.answerWaitingReads()
+                }
+            }
+            return
+        }
+        answerIdentityRead(request)
+    }
+
+    private func answerWaitingReads() {
+        waitingReadsTimer?.cancel()
+        waitingReadsTimer = nil
+        let requests = waitingReads
+        waitingReads.removeAll()
+        for request in requests { answerIdentityRead(request) }
+    }
+
+    private func answerIdentityRead(_ request: CBATTRequest) {
+        let reader = request.central.identifier
+        let next = identityReaders[reader]?.next ?? 0
+        let token = advertisedTokens.isEmpty ? Data() : advertisedTokens[next % advertisedTokens.count]
         let record = BleIdentityRecord.encode(
-            token: advertisedToken,
+            token: token,
             displayName: advertisedName,
             psm: publishedPSM,
             discoveryId: advertisedDiscoveryId
         )
+        if identityReaders.count >= Self.maxCachedPeripherals { identityReaders.removeAll() }
+        identityReaders[reader] = (next &+ 1, record)
+        answer(request, with: record)
+    }
+
+    private func answer(_ request: CBATTRequest, with record: Data) {
+        guard let manager = peripheralManager, manager.state == .poweredOn else { return }
         guard request.offset <= record.count else {
-            peripheral.respond(to: request, withResult: .invalidOffset)
+            manager.respond(to: request, withResult: .invalidOffset)
             return
         }
         request.value = record.subdata(in: request.offset ..< record.count)
-        peripheral.respond(to: request, withResult: .success)
+        manager.respond(to: request, withResult: .success)
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
@@ -2094,6 +2426,10 @@ extension BleTransport: CBPeripheralManagerDelegate {
     func peripheralManager(_ peripheral: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {
         guard let channel, error == nil else {
             log("warn", "inbound L2CAP channel failed: \(error?.localizedDescription ?? "unknown")")
+            return
+        }
+        guard !isBackground else {
+            discard(channel: channel, why: "the app is not on screen, where a channel would not wake it")
             return
         }
         guard let peer = channel.peer as? CBCentral else {

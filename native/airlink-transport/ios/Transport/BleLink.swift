@@ -23,9 +23,9 @@ final class BleLink {
         case peripheral
     }
 
-    /// Where the L2CAP upgrade has got to. Once `.unavailable` it is not retried
-    /// on this link - a channel that failed once tends to keep failing, and the
-    /// GATT path is a working product, not a degraded mode.
+    /// Where the L2CAP upgrade has got to. `.unavailable` is retried, slowly and
+    /// only on screen: the usual reason for it is that one of the two phones
+    /// left the app, and it comes back.
     enum FastPath {
         case none
         case opening
@@ -67,6 +67,11 @@ final class BleLink {
     var remotePSM: UInt16 = 0
     /// Datagrams handed to the L2CAP session that it has not settled yet.
     var fastPathInFlight = 0
+    /// When to ask for a channel again, and the pause that led there.
+    var fastPathRetryAt: CFAbsoluteTime = 0
+    var fastPathRetryMs: Double = 0
+    /// Zero while there is no channel in use.
+    var fastPathActiveSince: CFAbsoluteTime = 0
 
     var outbound: [BleOutboundDatagram] = []
     var outboundBytes = 0

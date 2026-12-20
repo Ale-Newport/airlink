@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { ConnectionState, Logger } from '@airlink/core';
 import { strings } from '@airlink/config';
 import { AppPhase, useAppStore } from '../state/index.js';
 import { AirLinkClient } from './AirLinkClient.js';
+import { notificationCentreFor } from './notificationCentre.js';
+import { QUIET_MS, QuietPresence } from './quietPresence.js';
 import { chatCenterFor } from '../screens/chat/chatCenter.js';
 import { inviteCentreFor } from '../screens/play/inviteCentre.js';
 import { transferCenterFor } from '../screens/share/transferCenter.js';
@@ -33,13 +35,47 @@ export async function enterApp(instance: AirLinkClient): Promise<void> {
 /**
  * The chat, invite, transfer and safety centres listen to the protocol and
  * write to SQLite; they must exist before the first message, invitation or
- * offer can arrive, rather than when their tab is first opened. Idempotent.
+ * offer can arrive, rather than when their tab is first opened. So must the
+ * notification centre: iOS may launch the app with no window to receive one
+ * message, and then no screen is ever drawn to build it. Idempotent.
  */
 export function prepareCentres(instance: AirLinkClient): void {
   chatCenterFor(instance);
   inviteCentreFor(instance);
   transferCenterFor(instance);
   safetyCenterFor(instance).start();
+  notificationCentreFor(instance);
+}
+
+/** Resolves the next time the app is in front of somebody. */
+function onScreen(): Promise<void> {
+  return new Promise((resolve) => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      subscription.remove();
+      resolve();
+    });
+  });
+}
+
+/** After "Connected" has been read, and not on top of it. */
+const ASK_ABOUT_NOTIFICATIONS_MS = 2_500;
+
+/**
+ * Ask once, the first time there is a friend to hear from.
+ *
+ * Messages now arrive with the app closed, and without this answer they arrive
+ * in silence. At launch the question would mean nothing; here it is about the
+ * person who has just appeared on screen. iOS shows it a single time, and after
+ * that the switch in Settings is the way to change it.
+ */
+function askAboutNotifications(instance: AirLinkClient): void {
+  if (AppState.currentState !== 'active') return;
+  const centre = notificationCentreFor(instance);
+  void centre.refreshPermission().then((permission) => {
+    if (permission === 'notAsked' && AppState.currentState === 'active') return centre.requestPermission();
+    return undefined;
+  });
 }
 
 /**
@@ -109,6 +145,21 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
      * last event actually said.
      */
     let publishTimer: ReturnType<typeof setTimeout> | undefined;
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
+    let askTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const quiet = new QuietPresence();
+    const present = (peerId: string | null, state: ConnectionState): ConnectionState =>
+      peerId !== null && instance.isFriend(peerId) ? quiet.present(peerId, state, instance.hasLeft(peerId)) : state;
+
+    // iOS takes Wi-Fi away from an app that leaves the screen and not
+    // Bluetooth, so the client has to know. `inactive` is a notification shade
+    // or the app switcher, and is not leaving.
+    if (AppState.currentState === 'background') instance.setForeground(false);
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'background') instance.setForeground(false);
+      else if (next === 'active') instance.setForeground(true);
+    });
 
     const publishPeers = (): void => {
       const safety = safetyCenterFor(instance);
@@ -135,7 +186,10 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
             // none, the connection state last reported for this row is kept
             // rather than being reset to DISCOVERED - resetting it is what made
             // a connected friend sprout a Connect button every few seconds.
-            connection: handle?.session.state ?? (peer.connected ? ConnectionState.CONNECTED : held?.connection ?? ConnectionState.DISCOVERED),
+            connection: present(
+              peer.peerId,
+              handle?.session.state ?? (peer.connected ? ConnectionState.CONNECTED : held?.connection ?? ConnectionState.DISCOVERED),
+            ),
             quality: held?.quality ?? null,
             lastSeenAt: peer.lastSeenAt,
             highBandwidth: handle?.session.isHighBandwidth ?? false,
@@ -156,7 +210,15 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
       instance.events.on('peersChanged', schedulePublish),
 
       instance.events.on('connectionChanged', ({ peerKey, state, quality }) => {
-        store.getState().setConnection(peerKey, state, quality);
+        const peerId = instance.peer(peerKey)?.peerId ?? store.getState().peers.find((p) => p.key === peerKey)?.peerId ?? null;
+        store.getState().setConnection(peerKey, present(peerId, state), quality);
+        if (state === ConnectionState.CONNECTED) {
+          askTimer ??= setTimeout(() => askAboutNotifications(instance), ASK_ABOUT_NOTIFICATIONS_MS);
+        } else {
+          // Look again when the benefit of the doubt runs out.
+          if (quietTimer !== undefined) clearTimeout(quietTimer);
+          quietTimer = setTimeout(schedulePublish, QUIET_MS + PEER_PUBLISH_INTERVAL_MS);
+        }
         // A state change re-keys rows and pins them, so the list itself needs
         // rebuilding - but on the next frame, alongside everything else.
         schedulePublish();
@@ -193,7 +255,15 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
 
     void (async () => {
       try {
-        const { hasIdentity, hasProfile } = await instance.load();
+        let { hasIdentity, hasProfile } = await instance.load();
+        // Launched in the background by a friend's phone, with this one locked
+        // in a way that keeps the key out of reach. That is not a first run,
+        // and deciding so would greet somebody with onboarding and then write
+        // a new identity over theirs. Look again when they open the app.
+        while (!hasIdentity && !cancelled && AppState.currentState === 'background') {
+          await onScreen();
+          ({ hasIdentity, hasProfile } = await instance.load());
+        }
         if (cancelled) return;
         applyAppearance(readAppearance(instance.db.settings));
         const safety = safetyCenterFor(instance);
@@ -225,7 +295,8 @@ export function ClientProvider({ children }: { children: React.ReactNode }): Rea
 
     return () => {
       cancelled = true;
-      if (publishTimer !== undefined) clearTimeout(publishTimer);
+      for (const timer of [publishTimer, quietTimer, askTimer]) if (timer !== undefined) clearTimeout(timer);
+      appState.remove();
       for (const off of subscriptions) off();
       void instance.stop();
     };

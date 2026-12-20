@@ -36,6 +36,7 @@ import { ConnectedPeerCard } from './ConnectedPeerCard.js';
 import { ConnectChip, InlineAction, PulsingDot, RowSeparator } from './controls.js';
 import { forgetResolvedPairings, isPairingAnswered } from './pairingRouting.js';
 import { homeCopy, isWorking, statusLine, statusTone } from './peerPresentation.js';
+import { useOptionalClient } from './useOptionalClient.js';
 
 /**
  * Home.
@@ -67,6 +68,7 @@ const SEARCH_HINT_MS = 6000;
 const AVATAR_SIZE = 44;
 
 export function HomeScreen(): React.JSX.Element {
+  const client = useOptionalClient();
   const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const isFocused = useIsFocused();
@@ -141,9 +143,16 @@ export function HomeScreen(): React.JSX.Element {
         navigation.navigate('Conversation', { peerKey: peer.key, title: peer.displayName });
         return;
       }
+      // A friend is never a connection to set up. Their conversation opens, what
+      // is written there goes as soon as it can, and the client does the rest.
+      if (peer.peerId && client?.isFriend(peer.peerId) && !client.hasLeft(peer.peerId)) {
+        client.nudge(peer.peerId);
+        navigation.navigate('Conversation', { peerKey: peer.key, title: peer.displayName });
+        return;
+      }
       navigation.navigate('Connect', { peerKey: peer.key });
     },
-    [navigation],
+    [client, navigation],
   );
 
   const bluetoothOff = radiosSettled && !radios.bluetoothOn;
@@ -332,8 +341,8 @@ export function HomeScreen(): React.JSX.Element {
       ) : null}
 
       <Gap size="lg" />
-      {/* A backgrounded phone is invisible to the other side. Better said once,
-          quietly, than discovered as a mystery disconnection. */}
+      {/* Leaving is fine and swiping the app closed is not, which nobody can
+          guess. Better said once, quietly, than discovered. */}
       <Label variant="caption" tone="tertiary" align="center">
         {strings.connection.keepAppOpen}
       </Label>
@@ -402,7 +411,7 @@ function PeerRow({ peer, onOpen }: { peer: PeerView; onOpen: (peer: PeerView) =>
 
   // A row mid-attempt needs no hint: its own subtitle already says
   // "Connecting…", and the sheet it opens says the rest.
-  const hint = connected
+  const hint = connected || peer.isFriend
     ? homeCopy.openChatWith(peer.displayName)
     : working
       ? undefined

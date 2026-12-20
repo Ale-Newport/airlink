@@ -333,7 +333,7 @@ export function PlayScreen(): React.JSX.Element {
  * "Maria invited you to play Chess."
  *
  * The one thing on this screen that interrupts, because it is a question with a
- * deadline: the other phone stops asking after forty-five seconds. Declining
+ * deadline: the other phone stops asking after two minutes. Declining
  * says so out loud, so their screen stops waiting instead of timing out.
  *
  * There is no way to dismiss this without answering it, deliberately - both

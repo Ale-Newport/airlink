@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -60,11 +60,17 @@ export function ConnectedPeerCard({ peer }: { peer: PeerView }): React.JSX.Eleme
 
   // What the peer said it could do, fixed at the handshake. Re-read when the
   // connection or the link changes, which is the only time it can appear.
-  const capabilities = useMemo(
+  const live = useMemo(
     () => client?.peer(peer.key)?.session.capabilities ?? null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [client, peer.key, peer.connection, peer.quality],
   );
+
+  // A reconnection can replace the session, and for a moment the new one has not
+  // been told anything yet. What the other phone can do has not changed.
+  const known = useRef(live);
+  if (live) known.current = live;
+  const capabilities = live ?? known.current;
 
   const unknown = capabilities === null;
   const pendingReason = client ? strings.connection.securing : homeCopy.startingUp;

@@ -85,7 +85,15 @@ export interface PeerSessionEvents {
   /** Reliable delivery confirmed by the peer. */
   delivered: { readonly seq: number; readonly rttMs: number | null };
   error: { readonly code: number; readonly message: string; readonly fatal: boolean };
-  closed: { readonly reason: string };
+  /**
+   * The peer is starting over: a new handshake arrived on the link this
+   * session was using, which only an app that restarted and lost its keys
+   * sends. The session has let go of the link WITHOUT closing it and is now
+   * RECONNECTING; `frame` is the peer's hello, to be answered by a new session.
+   */
+  peerRestarted: { readonly link: Link; readonly frame: Uint8Array };
+  /** `peerReason` is what the peer's goodbye said, when it was the one to leave. */
+  closed: { readonly reason: string; readonly peerReason?: string };
 }
 
 export interface PeerSessionOptions {
@@ -160,7 +168,10 @@ export class PeerSession {
   private handshakeOutbox: Uint8Array[] = [];
   private handshakeRetryTimer: TimerHandle | undefined;
   private handshakeAttempts = 0;
+  /** The hello that began this session, so a late duplicate is not a restart. */
+  private answeredInit: Uint8Array | null = null;
   private livenessTimer: TimerHandle | undefined;
+  private resting = false;
   private lastInboundAt = 0;
   private nextFragmentPacketId = 1;
   /**
@@ -360,8 +371,13 @@ export class PeerSession {
   migrateToLink(link: Link): void {
     if (!this.secure) throw new Error('migrateToLink: no established session to migrate');
     const previous = this.link?.id ?? null;
-    this.detachLink();
-    this.attachLink(link);
+    // A radio asked to dial a phone it is still connected to hands back the
+    // link it already has. Detaching closes the link, so doing that here would
+    // hang up the very connection we are trying to recover.
+    if (this.link !== link) {
+      this.detachLink();
+      this.attachLink(link);
+    }
     this.reassembler.reset();
     this.reliable.resume();
     this.bulk.resume();
@@ -466,7 +482,38 @@ export class PeerSession {
     });
   }
 
+  /**
+   * Ask the peer to prove it is there, whatever state we believe it is in.
+   *
+   * A PING rather than a keepalive because it is ANSWERED: a phone whose app is
+   * in the background is woken by the packet, and replies as it handles it.
+   */
+  probe(): void {
+    this.sendControl(MessageType.PING, {});
+  }
+
+  /**
+   * Stop asking whether the peer is there, for a link that reports its own end.
+   *
+   * With both phones in a pocket, each keepalive wakes the other one, whose
+   * answer wakes this one, every five seconds for as long as they are together.
+   * Bluetooth says when a connection is lost, so nobody needs to ask.
+   */
+  setResting(resting: boolean): void {
+    if (this.resting === resting) return;
+    this.resting = resting;
+    if (resting) this.stopKeepalive();
+    else if (this.state === ConnectionState.CONNECTED) {
+      this.startKeepalive();
+      this.probe();
+    }
+  }
+
   async close(reason = 'closed'): Promise<void> {
+    await this.shutDown(reason);
+  }
+
+  private async shutDown(reason: string, peerReason?: string): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     if (this.secure) {
@@ -488,7 +535,7 @@ export class PeerSession {
     this.secure = null;
     this.stateMachine.transitionTo(ConnectionState.DISCONNECTED, reason);
     this.stateMachine.dispose();
-    this.events.emit('closed', { reason });
+    this.events.emit('closed', peerReason !== undefined ? { reason, peerReason } : { reason });
     this.events.removeAllListeners();
   }
 
@@ -575,11 +622,17 @@ export class PeerSession {
     this.bulk.setLinkThroughput(throughput);
   }
 
-  private detachLink(): void {
+  /** Stop using the link without closing it. Returns it, for whoever is next. */
+  private releaseLink(): Link | null {
     for (const off of this.linkUnsubscribers) off();
     this.linkUnsubscribers = [];
     const link = this.link;
     this.link = null;
+    return link;
+  }
+
+  private detachLink(): void {
+    const link = this.releaseLink();
     if (link && link.state !== LinkState.CLOSED) void link.close('detached').catch(() => undefined);
   }
 
@@ -820,6 +873,10 @@ export class PeerSession {
   private handleHandshakeFrame(bodyBytes: Uint8Array): void {
     const hs = this.handshake;
     if (!hs) {
+      if (bodyBytes[0] === HandshakeMessage.INIT && this.secure && !sameBytes(bodyBytes, this.answeredInit)) {
+        this.handOverToRestartedPeer(bodyBytes);
+        return;
+      }
       // Already authenticated. The peer is replaying because our final message
       // was lost; there is nothing left to send, and their retry will stop when
       // our application traffic reaches them.
@@ -854,6 +911,31 @@ export class PeerSession {
     this.dispatchHandshake(hs, bodyBytes, type);
   }
 
+  /**
+   * A hello on a link that already carries this session.
+   *
+   * The other app was restarted - by its owner, or by iOS bringing it back to
+   * receive a Bluetooth event - while the radio connection under it survived.
+   * It has no keys any more, so nothing sent on this session can be read there,
+   * and this hello used to be ignored: both phones then sat out a liveness
+   * timeout, gave up, and asked their owners to connect again.
+   *
+   * Nothing is destroyed on its say-so, because the hello proves no identity
+   * yet. The session keeps its keys and only lets go of the link; whoever
+   * listens runs a new handshake on it, and that decides who this is.
+   */
+  private handOverToRestartedPeer(body: Uint8Array): void {
+    const link = this.link;
+    if (!link) return;
+    this.log.info('the peer started over on our link');
+    this.reliable.pause();
+    this.bulk.pause();
+    this.stopKeepalive();
+    this.releaseLink();
+    this.events.emit('peerRestarted', { link, frame: encodeHandshakeFrame(body) });
+    this.stateMachine.transitionTo(ConnectionState.RECONNECTING, 'peer started over');
+  }
+
   /** Which handshake message this side is waiting for, given its role and phase. */
   private expectedHandshakeMessage(hs: Handshake): number | null {
     if (hs.role === HandshakeRole.RESPONDER) {
@@ -869,6 +951,7 @@ export class PeerSession {
   private dispatchHandshake(hs: Handshake, bodyBytes: Uint8Array, type: number): void {
     if (hs.role === HandshakeRole.RESPONDER) {
       if (type === HandshakeMessage.INIT) {
+        this.answeredInit = bodyBytes.slice();
         const response = hs.readInitAndCreateResponse(bodyBytes);
         void this.sendHandshake(response).then(() => this.sendHandshake(hs.createResponderAuth()));
         return;
@@ -1068,7 +1151,7 @@ export class PeerSession {
         this.clockSync.handleResponse(envelope.payload);
         return;
       case MessageType.BYE:
-        void this.close('peer said goodbye');
+        void this.shutDown('peer said goodbye', byeReason(envelope.payload));
         return;
       case MessageType.ERROR: {
         try {
@@ -1123,14 +1206,36 @@ export class PeerSession {
 
   private startKeepalive(): void {
     this.stopKeepalive();
+    if (this.resting) return;
     const interval = this.options.keepaliveIntervalMs ?? TIMING.keepaliveIntervalMs;
     const timeout = this.options.livenessTimeoutMs ?? TIMING.livenessTimeoutMs;
     this.lastInboundAt = this.options.clock.now();
 
-    this.keepaliveTimer = this.options.clock.setInterval(() => this.sendKeepalive(), interval);
+    this.keepaliveTimer = this.options.clock.setInterval(() => {
+      // Once the peer has gone quiet, ask instead of merely speaking: a
+      // keepalive needs no answer, so on its own it cannot end the silence.
+      if (this.options.clock.now() - this.lastInboundAt > interval) this.probe();
+      else this.sendKeepalive();
+    }, interval);
 
+    const checkEvery = Math.max(1000, Math.floor(timeout / 3));
+    let lastCheckAt = this.options.clock.now();
     this.livenessTimer = this.options.clock.setInterval(() => {
-      if (this.options.clock.now() - this.lastInboundAt <= timeout) return;
+      const now = this.options.clock.now();
+      const sinceLastCheck = now - lastCheckAt;
+      lastCheckAt = now;
+      /*
+       * This check itself ran late: the app was suspended in between. Nothing
+       * could have been heard in that time, so the silence says nothing about
+       * the peer. Judging by it declared a healthy Bluetooth link dead every
+       * time somebody came back to the app. Start counting again, and ask.
+       */
+      if (sinceLastCheck > checkEvery * 2) {
+        this.lastInboundAt = now;
+        this.probe();
+        return;
+      }
+      if (now - this.lastInboundAt <= timeout) return;
       this.log.warn('no traffic from peer within the liveness window');
       // Stop judging, but keep knocking. The link is still open, and after a
       // shared silence BOTH phones end up here: if both also went quiet,
@@ -1144,7 +1249,7 @@ export class PeerSession {
       this.reliable.pause();
       this.bulk.pause();
       this.stateMachine.transitionTo(ConnectionState.RECONNECTING, 'peer stopped responding');
-    }, Math.max(1000, Math.floor(timeout / 3)));
+    }, checkEvery);
   }
 
   /**
@@ -1194,5 +1299,19 @@ export class PeerSession {
     if (this.closed) throw new Error('PeerSession: session is closed');
     if (!this.secure) throw new Error('PeerSession: no secure session established');
     if (this.confirmationPending) throw new Error('PeerSession: waiting for the user to confirm the pairing code');
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array | null): boolean {
+  return b !== null && a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+/** What a goodbye said. Short text from an authenticated peer, or nothing. */
+function byeReason(payload: Uint8Array): string | undefined {
+  try {
+    const value = decodeCbor(payload) as Record<string, CborValue> | null;
+    return typeof value?.r === 'string' ? value.r.slice(0, 80) : undefined;
+  } catch {
+    return undefined;
   }
 }

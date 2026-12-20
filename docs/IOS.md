@@ -166,9 +166,48 @@ Honest, because the UX depends on it.
 **The consequence that matters: an Android phone cannot discover a backgrounded
 iOS app.** Overflow-area services are documented as discoverable "only by an iOS
 device explicitly scanning for them", so an Android `ScanFilter` on our service
-UUID will not match. This is not something to engineer around; the app tells the
-user *"Keep AirLink open to stay connected."* On a flight, with both people
-using the app, that is what happens anyway.
+UUID will not match. Between two iPhones it can, and that is what the following
+relies on.
+
+### What AirLink does about it
+
+Two friends stay connected, and can be found, with the app off screen:
+
+- **Leaving the app moves the conversation to Bluetooth.** Wi-Fi dies with the
+  app's time on screen. `AirLinkTransportBridge` asks for a few seconds of
+  background time, the client opens a Bluetooth link next to the Wi-Fi one and
+  migrates the session onto it, and goes back to Wi-Fi when both people are
+  looking again. A `PRESENCE` message tells the other phone, which cannot see
+  this one's screen.
+- **L2CAP is closed off screen.** It is the one path that delivers bytes without
+  waking the app. GATT carries everything until the app returns.
+- **A dropped connection becomes a standing request.** `connect()` with no
+  timeout survives suspension and, through state restoration, the app being
+  thrown out of memory. When the other phone is back iOS completes it and wakes
+  AirLink, which reads who it is and reconnects.
+- **A phone that cannot say who it is gets asked.** A backgrounded iPhone
+  advertises no name and no token, so the identity characteristic is read over a
+  short connection. It answers each read with the next friend's token, and the
+  reader goes on until they repeat.
+- **A background launch starts the app without a window.** iOS makes no scene
+  for one. `AppDelegate.startWithoutScene` starts React Native anyway, and the
+  scene adopts that same view if the person opens the app later.
+- **The identity key is readable after the first unlock** rather than only while
+  unlocked, or a relaunch on a locked phone would have no identity.
+
+What none of this can do:
+
+- **Swiping AirLink closed in the app switcher turns it off.** iOS does not
+  relaunch an app the user force-quit, for Bluetooth or anything else. The app
+  says so.
+- **Two phones that lost each other with both screens off** may not meet again
+  until one of them lights up: a scan for an overflow-area advertisement is
+  throttled that hard. A standing request usually gets there first.
+- **An iPhone changes its Bluetooth address every quarter of an hour or so.**
+  After that a standing request waits for an address nobody has, and the scan is
+  what finds the phone.
+
+None of it can be seen in the simulator, which has no Bluetooth radio.
 
 iOS 26 adds one nuance: a Live Activity counts as "sufficiently in use" to lift
 the scanning restrictions — but not once the screen is off.

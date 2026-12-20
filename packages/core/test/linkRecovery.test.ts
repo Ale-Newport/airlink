@@ -159,3 +159,105 @@ describe('a message that runs out of attempts', () => {
     expect(a.state).toBe(ConnectionState.CONNECTED);
   });
 });
+
+describe('a phone that was asleep, not gone', () => {
+  it('does not declare the link dead for a silence nobody could have heard', async () => {
+    const { clock, a, b, linkA } = await pair(true);
+    const states: string[] = [];
+    a.events.on('stateChanged', ({ state }) => states.push(state));
+
+    // iOS suspends the app: time passes and not one timer runs.
+    const asleep = clock as unknown as { current: number; tasks: { fireAt: number }[] };
+    const wakeUp = asleep.current + 10 * 60_000;
+    for (const task of asleep.tasks) task.fireAt = Math.max(task.fireAt, wakeUp);
+    asleep.current = wakeUp;
+
+    await clock.advanceAsync(30_000);
+    expect(states).toEqual([]);
+    expect(a.state).toBe(ConnectionState.CONNECTED);
+    expect(b.state).toBe(ConnectionState.CONNECTED);
+    expect(linkA.state).toBe(LinkState.CONNECTED);
+  });
+
+  it('survives being handed back the link it already has', async () => {
+    const { clock, a, b, linkA } = await pair(true);
+    // Dialling a phone we are still connected to over Bluetooth returns the
+    // same link. Migrating onto it used to close it first.
+    a.migrateToLink(linkA);
+    await clock.advanceAsync(1000);
+    expect(linkA.state).toBe(LinkState.CONNECTED);
+    expect(a.currentLink).toBe(linkA);
+
+    const got: string[] = [];
+    b.events.on('message', (m) => {
+      if (m.type === MessageType.MESSAGE) got.push((m.value as { t: string }).t);
+    });
+    a.sendReliable(MessageType.MESSAGE, { t: 'still here' });
+    await clock.advanceAsync(1000);
+    expect(got).toEqual(['still here']);
+  });
+});
+
+describe('two phones in two pockets', () => {
+  it('stop waking each other up, and still deliver', async () => {
+    const { clock, a, b, linkA } = await pair(true);
+    a.setResting(true);
+    b.setResting(true);
+    await clock.advanceAsync(1_000);
+    const before = linkA.metrics().packetsSent + linkA.metrics().packetsReceived;
+    await clock.advanceAsync(600_000);
+    expect(linkA.metrics().packetsSent + linkA.metrics().packetsReceived).toBe(before);
+    expect([a.state, b.state]).toEqual([ConnectionState.CONNECTED, ConnectionState.CONNECTED]);
+
+    let got = 0;
+    b.events.on('message', (m) => (got += Number(m.type === MessageType.MESSAGE)));
+    a.sendReliable(MessageType.MESSAGE, { t: 'wake up' });
+    await clock.advanceAsync(1_000);
+    expect(got).toBe(1);
+
+    // Somebody looks again: the two go back to keeping an eye on each other.
+    a.setResting(false);
+    b.setResting(false);
+    await clock.advanceAsync(60_000);
+    expect(a.state).toBe(ConnectionState.CONNECTED);
+  });
+});
+
+describe('a peer whose app restarted on a link that survived', () => {
+  it('hands the link over, open, to whoever answers the new hello', async () => {
+    const { clock, a, b, linkA } = await pair(true);
+    const handed: { link: unknown; frame: Uint8Array }[] = [];
+    b.events.on('peerRestarted', (event) => handed.push(event));
+    const held = b.currentLink;
+
+    // A's app died and came back: same radio connection, no keys.
+    const random = new SeededRandom(77);
+    const fresh = new PeerSession('b-again', {
+      clock,
+      handshake: {
+        identity: createIdentity(random, 1000), capabilities: caps('A'), random, lookupTrustedKey: () => undefined,
+      },
+    });
+    await fresh.startAsInitiator(linkA);
+    await clock.advanceAsync(300);
+
+    expect(handed).toHaveLength(1);
+    expect(handed[0]!.link).toBe(held);
+    expect(held!.state).toBe(LinkState.CONNECTED);
+    expect(b.state).toBe(ConnectionState.RECONNECTING);
+    // The hello proved nothing yet, so the old keys are kept.
+    expect(b.isSecure).toBe(true);
+    await fresh.close();
+    await a.close();
+  });
+});
+
+describe('a goodbye', () => {
+  it('arrives with its reason', async () => {
+    const { clock, a, b } = await pair(true);
+    const closed: { peerReason?: string }[] = [];
+    b.events.on('closed', (event) => closed.push(event));
+    await Promise.all([a.close('disconnected by user'), clock.advanceAsync(1000)]);
+    expect(closed).toEqual([{ reason: 'peer said goodbye', peerReason: 'disconnected by user' }]);
+  });
+});

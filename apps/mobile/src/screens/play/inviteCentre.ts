@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ConnectionState, type IncomingMessage } from '@airlink/core';
+import { ConnectionState, type IncomingMessage, type PeerSession } from '@airlink/core';
 import { findGame } from '@airlink/games';
 import type { AirLinkClient } from '../../client/AirLinkClient.js';
 import {
@@ -83,11 +83,24 @@ const NO_INVITES: readonly GameInviteRecord[] = [];
  */
 const SETTLED_MEMORY = 128;
 
+/** What every invitation got before it could wait for a phone in a pocket. */
+const SHORTEST_LIFETIME_MS = 45_000;
+
+/**
+ * How long to go on asking, from what the other phone said it would wait.
+ *
+ * Its clock is not ours, so its word is held between the two lifetimes any
+ * build of AirLink has used.
+ */
+function lifetimeOf(remainingMs: number): number {
+  return Math.min(INVITE_LIFETIME_MS, Math.max(SHORTEST_LIFETIME_MS, remainingMs));
+}
+
 class GameInviteCentre {
   private readonly invites = new Map<string, GameInviteRecord>();
   /** Invites already answered, newest last, so a repeat is not asked twice. */
   private readonly settled = new Set<string>();
-  private readonly bindings = new Map<string, (() => void)[]>();
+  private readonly bindings = new Map<string, { session: PeerSession; offs: (() => void)[] }>();
   private readonly listeners = new Set<() => void>();
   private readonly clientOffs: (() => void)[] = [];
   /** inviteId -> the timer that takes it off screen when it expires. */
@@ -100,7 +113,9 @@ class GameInviteCentre {
     this.clientOffs.push(
       client.events.on('connectionChanged', ({ peerKey, state }) => {
         if (state === ConnectionState.CONNECTED) this.attach(peerKey);
-        else this.detach(peerKey);
+        // A session between links is the same session: what it delivers the
+        // instant a link is back must find somebody listening.
+        else if (state !== ConnectionState.RECONNECTING) this.detach(peerKey);
       }),
     );
     // A friend may already be connected by the time this is first read, so
@@ -165,7 +180,7 @@ class GameInviteCentre {
   dispose(): void {
     for (const off of this.clientOffs) off();
     this.clientOffs.length = 0;
-    for (const offs of this.bindings.values()) for (const off of offs) off();
+    for (const { offs } of this.bindings.values()) for (const off of offs) off();
     this.bindings.clear();
     this.listeners.clear();
     this.invites.clear();
@@ -181,23 +196,28 @@ class GameInviteCentre {
     // Bind on the handle's own key, not on whatever name the caller used. A
     // session is re-keyed onto its peer id the moment the handshake reveals
     // one, and binding under the older name left the listener orphaned.
-    if (this.bindings.has(handle.key)) return;
-    this.bindings.set(handle.key, [
+    const held = this.bindings.get(handle.key);
+    if (held?.session === handle.session) return;
+    if (held) for (const off of held.offs) off();
+    const { session } = handle;
+    this.bindings.set(handle.key, { session, offs: [
       handle.session.events.on('message', (message) => {
         if (message.type === MessageType.GAME_INVITE) this.onInvite(handle.key, message);
         else this.onGameMessage(handle.key, message);
       }),
-      handle.session.events.on('closed', () => this.detach(handle.key)),
-    ]);
+      handle.session.events.on('closed', () => {
+        if (this.bindings.get(handle.key)?.session === session) this.detach(handle.key);
+      }),
+    ] });
   }
 
   private detach(peerKey: string): void {
     const handle = this.client.peer(peerKey);
     for (const key of [peerKey, handle?.key]) {
       if (!key) continue;
-      const offs = this.bindings.get(key);
-      if (!offs) continue;
-      for (const off of offs) off();
+      const held = this.bindings.get(key);
+      if (!held) continue;
+      for (const off of held.offs) off();
       this.bindings.delete(key);
     }
   }
@@ -218,7 +238,7 @@ class GameInviteCentre {
 
     if (this.settled.has(invite.inviteId)) {
       // Already answered. Re-send the answer rather than staying silent, so a
-      // lost decline does not become a forty-five-second wait.
+      // lost decline does not become a two-minute wait.
       trySend(handle.session, MessageType.GAME_RESPONSE_ACK, encodeAck(invite.inviteId));
       return;
     }
@@ -290,7 +310,8 @@ class GameInviteCentre {
     }
 
     this.prune();
-    const expiresAt = Date.now() + INVITE_LIFETIME_MS;
+    const lifetime = lifetimeOf(invite.expiresAt - Date.now());
+    const expiresAt = Date.now() + lifetime;
     this.invites.set(invite.inviteId, {
       inviteId: invite.inviteId,
       sessionId: invite.sessionId,
@@ -313,7 +334,7 @@ class GameInviteCentre {
       setTimeout(() => {
         this.expiries.delete(invite.inviteId);
         if (this.invites.delete(invite.inviteId)) this.publish();
-      }, INVITE_LIFETIME_MS),
+      }, lifetime),
     );
     this.publish();
   }

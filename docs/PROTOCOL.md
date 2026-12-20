@@ -164,8 +164,8 @@ it would create, and the receiving device sends `GAME_INVITE_ACK` **the moment
 it decodes one** — before a human has looked at it, and again on every repeat.
 
 That receipt is not a nicety. Without it the asking phone could not tell "never
-arrived" from "not answered yet", so it said *"Waiting for your friend…"* for
-forty-five seconds in both cases and then claimed there had been no answer —
+arrived" from "not answered yet", so it said *"Waiting for your friend…"* until
+its window closed (two minutes now, forty-five seconds then) in both cases and then claimed there had been no answer —
 including in the case where the invitation had been delivered to a device that
 had nothing listening for it at all. With it, the screen can say *Sending*, then
 *Delivered*, then *Waiting for Maria*, and each of those is true.

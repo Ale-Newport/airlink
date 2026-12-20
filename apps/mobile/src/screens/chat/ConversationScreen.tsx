@@ -258,7 +258,8 @@ export function ConversationScreen(): React.JSX.Element {
     [displayName, retry, onToggleReaction, progressFor],
   );
 
-  const status = headerStatus(connection, isConnected);
+  const needsAsking = peerId !== null && (!client.isFriend(peerId) || client.hasLeft(peerId));
+  const status = headerStatus(connection, isConnected, nearby);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -280,11 +281,11 @@ export function ConversationScreen(): React.JSX.Element {
         // so the keyboard's overlap needs no correction for it.
         keyboardVerticalOffset={0}
       >
-        {/* Nearby but not connected is worth an offer, not a warning: they are
-            right there, and the alternative is walking back to Home. Being out
-            of range entirely gets no banner at all - the header already says
-            so, and there would be nothing to tap. */}
-        {peerId !== null && !isConnected && nearby ? (
+        {/* Only where the client will not connect by itself: somebody who is
+            not a friend, or one of the two chose to disconnect. Anything else
+            is already being put right, and asking for a tap would be asking a
+            person to do the client's work. */}
+        {peerId !== null && !isConnected && nearby && needsAsking ? (
           <View style={{ paddingHorizontal: inset, paddingTop: theme.spacing.sm }}>
             <StatusBanner
               tone="disconnected"
@@ -522,7 +523,11 @@ function sameRun(older: Message, newer: Message): boolean {
   return displayTimeOf(newer) - displayTimeOf(older) < RUN_BREAK_MS;
 }
 
-function headerStatus(connection: ConnectionState, isConnected: boolean): { text: string; tone: StatusTone } {
+function headerStatus(
+  connection: ConnectionState,
+  isConnected: boolean,
+  nearby: boolean,
+): { text: string; tone: StatusTone } {
   if (isConnected) return { text: strings.chat.connectedLocally, tone: 'connected' };
   switch (connection) {
     case ConnectionState.CONNECTING:
@@ -530,9 +535,8 @@ function headerStatus(connection: ConnectionState, isConnected: boolean): { text
     case ConnectionState.NEGOTIATING_TRANSPORT:
     case ConnectionState.PAIRING:
       return { text: strings.connection.securing, tone: 'connecting' };
-    case ConnectionState.RECONNECTING:
-      return { text: strings.connection.reconnecting, tone: 'connecting' };
     default:
+      if (nearby) return { text: strings.home.nearby, tone: 'disconnected' };
       // Not connected is not a failure. It is most of a flight.
       return { text: strings.chat.notConnected, tone: 'disconnected' };
   }

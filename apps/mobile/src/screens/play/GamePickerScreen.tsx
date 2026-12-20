@@ -34,7 +34,8 @@ export function GamePickerScreen(): React.JSX.Element {
   const games = useMemo(() => allGames(), []);
 
   const handle = client?.peer(params.peerKey);
-  const connected = handle?.session.state === ConnectionState.CONNECTED;
+  const state = handle?.session.state;
+  const connected = state === ConnectionState.CONNECTED || state === ConnectionState.RECONNECTING;
   const name = handle?.session.capabilities?.displayName || peer?.displayName || '';
 
   const gutter = theme.spacing.md;

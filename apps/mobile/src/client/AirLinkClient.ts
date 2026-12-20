@@ -1,4 +1,5 @@
 import {
+  ADVERTISEMENT_KEY_LENGTH,
   BLE_RX_CHARACTERISTIC_UUID,
   BLE_SERVICE_UUID,
   BLE_TX_CHARACTERISTIC_UUID,
@@ -12,6 +13,7 @@ import {
   PairingController,
   IncomingLinkRouter,
   LinkState,
+  MessageType,
   PeerSession,
   ReconnectPolicy,
   TIMING,
@@ -32,6 +34,7 @@ import {
   tokenRotation,
   type LocalIdentity,
   type PeerCapabilities,
+  type Link,
   type TrustStore,
   type Transport,
   type TransportUnavailableReason,
@@ -39,6 +42,7 @@ import {
 import { gameCapabilities } from '@airlink/games';
 import { createRepositories, migrate, type Repositories, type SqliteDatabase } from '@airlink/db';
 import { brand, nativeIdentity } from '@airlink/config';
+import { FriendConnector } from './friendConnector.js';
 import { NativeTransportHost } from '../native/NativeTransportAdapter.js';
 import { openAppDatabase } from '../data/opSqliteDriver.js';
 import { SqliteTrustStore } from '../data/sqliteTrustStore.js';
@@ -66,6 +70,40 @@ import { createAndStoreIdentity, destroyIdentity, loadIdentity } from '../data/i
  * that never resolved.
  */
 const CONNECT_TIMEOUT_MS = 20_000;
+/**
+ * How long one way back to a friend may take before the next is tried.
+ *
+ * Wi-Fi answers at once or not at all. Bluetooth has to wait for the other
+ * phone to advertise, which one in the background does only now and then.
+ */
+const REDIAL_WIFI_MS = 8_000;
+const REDIAL_BLUETOOTH_MS = 15_000;
+const REDIAL_BLUETOOTH_BACKGROUND_MS = 30_000;
+/** How long a silent link has to answer before it is hung up and dialled anew. */
+const PROBE_MS = 4_000;
+/** How long a peer has to say something on a link a session was just moved to. */
+const MIGRATION_PROOF_MS = 6_000;
+/** Two dials that crossed: for this long, only the right phone's link counts. */
+const CROSSED_DIAL_MS = 4_000;
+/** How long Wi-Fi is left alone after failing under a conversation. */
+const WIFI_COOLDOWN_MS = 120_000;
+/** Head start for the new handshake of a peer whose app restarted. */
+const RESTART_GRACE_MS = 10_000;
+const MAX_REMEMBERED_ENDPOINTS = 128;
+/** Tokens handed to the Bluetooth identity at once. Most recent friends first. */
+const MAX_FRIEND_TOKENS = 32;
+
+/** How long the phone that left the screen has to move itself to Bluetooth. */
+const PEER_LEFT_GRACE_MS = 3_000;
+
+/** Goodbyes that mean a person chose this, so nothing should undo it. */
+const DELIBERATE = new Set([
+  'disconnected by user',
+  'pairing declined',
+  'pairing timed out',
+  'pairing rejected by user',
+  'peer is blocked',
+]);
 
 /**
  * A uniform fraction in [0, 1), from the same CSPRNG as everything else.
@@ -120,6 +158,40 @@ const IN_PROGRESS: ReadonlySet<ConnectionState> = new Set([
   ConnectionState.NEGOTIATING_TRANSPORT,
   ConnectionState.PAIRING,
 ]);
+
+/** The driver bringing one session back. See `scheduleReconnect`. */
+interface Reconnect {
+  readonly policy: ReconnectPolicy;
+  dialling: boolean;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+/**
+ * Attempts after which a sighting may cut a backoff short. The first few are
+ * seconds apart already.
+ */
+const SIGHTING_SKIPS_AFTER = 3;
+
+/**
+ * Wait for `ms` of time this app was actually running.
+ *
+ * A timer that went off late means iOS had suspended the app, and whatever it
+ * was giving a chance to happen never got one. Then the wait starts again.
+ */
+async function waitAwake(ms: number): Promise<void> {
+  for (;;) {
+    const started = Date.now();
+    await new Promise<void>((resolve) => setTimeout(() => resolve(), ms));
+    if (Date.now() - started < ms * 2) return;
+  }
+}
+
+/** A way to reach somebody. `fresh` means a radio has seen it lately. */
+interface Way {
+  readonly transport: TransportKind;
+  readonly endpointId: string;
+  readonly fresh: boolean;
+}
 
 export interface PeerHandle {
   /**
@@ -200,6 +272,23 @@ export interface PeerHandle {
    * link the other threw away and both sessions died.
    */
   readonly outbound: boolean;
+  /**
+   * Who this dial was for, when nobody tapped anything to make it.
+   *
+   * An automatic dial may only ever reach the friend it was meant for. If
+   * somebody else answers, or the friend no longer knows us, it ends in silence
+   * rather than in six digits nobody asked to see.
+   */
+  expectedPeerId?: string;
+  /** What the other phone last said about its app being on screen. */
+  peerForeground?: boolean;
+  /** When this session last moved to a link of our own making. */
+  movedByUsAt?: number;
+  /** Not before this moment: redialling, and moving up to Wi-Fi. */
+  redialAfter?: number;
+  wifiAfter?: number;
+  /** A move to another radio is under way. */
+  moving?: boolean;
   /** Everything subscribed on behalf of this handle, so it can all be undone. */
   readonly offs: (() => void)[];
 }
@@ -283,6 +372,17 @@ export class AirLinkClient {
     sessions: () => [...this.peers.values()].filter((handle) => handle.session.isSecure),
     owns: (handle, sessionId) => handle.session.ownsSessionId(sessionId),
     resume: (handle, link) => {
+      // Both phones redialled at the same moment and ours is already carrying
+      // the session. One link has to win, and both phones have to pick the same.
+      if (
+        handle.session.state === ConnectionState.CONNECTED &&
+        handle.session.currentLink?.state === LinkState.CONNECTED &&
+        Date.now() - (handle.movedByUsAt ?? 0) < CROSSED_DIAL_MS &&
+        this.shouldInitiate(handle)
+      ) {
+        void link.close('our own dial won').catch(() => undefined);
+        return;
+      }
       this.log.info('inbound link resumes an existing session', { peer: shortId(handle.peerId ?? handle.key) });
       handle.session.migrateToLink(link);
     },
@@ -298,8 +398,34 @@ export class AirLinkClient {
   });
   /** Transports already scanning, so re-arming one is idempotent. */
   private readonly armed = new Set<TransportKind>();
-  /** One pending redial per session. See `scheduleReconnect`. */
-  private readonly reconnects = new Map<string, ReturnType<typeof setTimeout>>();
+  /** One redial driver per session. See `scheduleReconnect`. */
+  private readonly reconnects = new Map<PeerHandle, Reconnect>();
+  /** Whether this app is on screen. Wi-Fi does not survive leaving it. */
+  private foreground = true;
+  /**
+   * Who was behind a Bluetooth handle the last time we knew.
+   *
+   * A phone in the background advertises nothing but "I speak AirLink", and a
+   * phone already connected to us may not advertise at all, so the moment a
+   * link drops there is often no advertisement to find it by. The handle still
+   * works: iOS will connect to it whenever it comes back.
+   */
+  private readonly endpointPeers = new Map<string, string>();
+  private readonly friends = new FriendConnector({
+    clock: systemClock,
+    random: randomFraction,
+    isFriend: (peerId) => this.started && this.trust.get(peerId) !== undefined,
+    isBusy: (peerId) => {
+      const state = this.peer(peerId)?.session.state;
+      return (
+        state !== undefined &&
+        (IN_PROGRESS.has(state) || state === ConnectionState.CONNECTED || state === ConnectionState.RECONNECTING)
+      );
+    },
+    isReachable: (peerId) => this.waysTo(peerId).length > 0,
+    letsThemDialFirst: (peerId) => !initiatorWins(this.identity.peerId, peerId),
+    dial: (peerId) => this.dial(peerId, true),
+  });
   private started = false;
   private readonly log: Logger;
 
@@ -579,6 +705,8 @@ export class AirLinkClient {
     this.registry = new NearbyRegistry({
       clock: systemClock,
       resolveToken: (token) => this.resolveAdvertisementToken(token),
+      resolveEndpoint: (transport, endpointId) =>
+        transport === TransportKind.BLE ? this.endpointPeers.get(endpointId) ?? null : null,
       friendName: (peerId) => this.trust.record(peerId)?.displayName,
     });
     this.registry.start();
@@ -619,6 +747,8 @@ export class AirLinkClient {
   }
 
   async stop(): Promise<void> {
+    // First, so nothing that closes below is taken for a friend to go after.
+    this.started = false;
     if (this.advertiseTimer) {
       clearInterval(this.advertiseTimer);
       this.advertiseTimer = undefined;
@@ -626,8 +756,9 @@ export class AirLinkClient {
     for (const off of this.unsubscribers) off();
     this.unsubscribers.length = 0;
     // A reconnect timer that outlived the client would redial on torn-down radios.
-    for (const timer of this.reconnects.values()) clearTimeout(timer);
+    for (const entry of this.reconnects.values()) clearTimeout(entry.timer);
     this.reconnects.clear();
+    this.friends.dispose();
     // Links still being sized up would otherwise sit open, with a timer each.
     this.inbound.dispose();
     for (const handle of this.peers.values()) await handle.session.close('app stopping');
@@ -635,7 +766,6 @@ export class AirLinkClient {
     this.registry?.dispose();
     this.capabilities?.dispose();
     await this.host?.shutdown();
-    this.started = false;
   }
 
   // -- discovery -------------------------------------------------------------
@@ -692,6 +822,7 @@ export class AirLinkClient {
           discoveryId: shortId(peer.discoveryId),
         });
         this.registry.observe(peer);
+        this.noticeFriend(transport.kind, peer.endpointId, peer.advertisementToken);
       }),
       transport.events.on('peerLost', ({ endpointId }) => {
         this.registry.forgetEndpoint(transport.kind, endpointId);
@@ -739,6 +870,11 @@ export class AirLinkClient {
       const rotation = tokenRotation(friends, this.advertisingSlot++, Date.now());
       const token = rotation?.token ?? systemRandom.randomBytes(6);
 
+      const friendTokens = friends
+        .filter((f) => f.advertisementKey.length === ADVERTISEMENT_KEY_LENGTH)
+        .slice(0, MAX_FRIEND_TOKENS)
+        .map((f) => deriveAdvertisementToken(f.advertisementKey, Date.now()));
+
       this.selfGuard.noteAdvertisedToken(token);
       const displayName = this.repositories.users.get()?.displayName ?? '';
 
@@ -749,6 +885,7 @@ export class AirLinkClient {
           await transport.startAdvertising({
             protocolVersion: PROTOCOL_VERSION,
             token,
+            friendTokens,
             // The name is only useful to a stranger; a friend's name comes from
             // the trust store, which an attacker cannot influence.
             displayName,
@@ -825,6 +962,12 @@ export class AirLinkClient {
    *   That is most of what "connecting is flaky" actually was.
    */
   async connect(peerKey: string): Promise<void> {
+    // Somebody asked for this, which undoes any earlier decision to leave.
+    this.friends.release(this.registry?.find(peerKey)?.peerId ?? peerKey);
+    await this.dial(peerKey, false);
+  }
+
+  private async dial(peerKey: string, automatic: boolean): Promise<void> {
     const existing = this.peer(peerKey);
     if (existing) {
       const state = existing.session.state;
@@ -832,7 +975,7 @@ export class AirLinkClient {
         // A six-digit check whose link died: dial a new one under it rather
         // than reporting "already connected" over a dead link.
         this.log.info('connect: pairing lost its link; redialling', { peer: shortId(peerKey) });
-        this.scheduleReconnect(existing);
+        if (!automatic) this.hurryReconnect(existing);
         return;
       }
       if (state === ConnectionState.CONNECTED || existing.session.isSecure) {
@@ -840,6 +983,8 @@ export class AirLinkClient {
         return;
       }
       if (IN_PROGRESS.has(state)) {
+        // A person is waiting on this one now, so it may show them six digits.
+        if (!automatic) delete existing.expectedPeerId;
         this.log.info('connect: already in progress', { peer: shortId(peerKey), state });
         return;
       }
@@ -849,32 +994,26 @@ export class AirLinkClient {
       await this.discardHandle(existing, 'stale handle replaced by a new attempt');
     }
 
-    const preference = this.capabilities
-      .availableProfiles()
-      .sort((a, b) => b.preference - a.preference)
-      .map((p) => p.kind);
-    const target = this.registry.bestEndpointFor(peerKey, preference);
-    if (!target) throw new Error('That device is no longer nearby.');
-
-    const transport = this.host.get(target.transport);
-    if (!transport) throw new Error('That connection type is not available.');
+    const ways = this.waysTo(peerKey);
+    if (ways.length === 0) throw new Error('That device is no longer nearby.');
 
     const handle = this.createHandle(peerKey);
+    if (automatic) handle.expectedPeerId = peerKey;
     const attemptId = handle.attemptId;
     this.log.info('connection attempt started', {
       peer: shortId(peerKey),
       attempt: shortId(attemptId),
-      transport: target.transport,
+      ways: ways.map((way) => way.transport).join(','),
     });
 
     try {
-      const link = await transport.connect(target.endpointId, { timeoutMs: CONNECT_TIMEOUT_MS });
+      const link = await this.firstLink(ways, () => this.peers.get(handle.key) === handle);
       // The world moved while the radio was working. A link that belongs to an
       // attempt nobody is waiting for any more is closed rather than attached -
       // this is the guard whose absence let a cancelled dial complete anyway.
       if (this.peers.get(handle.key) !== handle || handle.attemptId !== attemptId) {
         this.log.info('connect: attempt superseded, dropping link', { attempt: shortId(attemptId) });
-        await link.close('superseded').catch(() => undefined);
+        await this.closeUnlessUsed(link, 'superseded');
         return;
       }
       await handle.session.startAsInitiator(link);
@@ -887,6 +1026,29 @@ export class AirLinkClient {
       });
       throw err;
     }
+  }
+
+  /**
+   * Open a link by the first way that works.
+   *
+   * A friend listed on Wi-Fi may have left the app a second ago, which takes
+   * Wi-Fi with it and leaves Bluetooth working. Trying only the best way turned
+   * that into a failed connection to somebody sitting right there.
+   */
+  private async firstLink(ways: readonly Way[], wanted: () => boolean): Promise<Link> {
+    let failure: unknown = new Error('That connection type is not available.');
+    for (const [index, way] of ways.entries()) {
+      const transport = this.host.get(way.transport);
+      if (!transport) continue;
+      const timeoutMs = index === ways.length - 1 ? CONNECT_TIMEOUT_MS : REDIAL_WIFI_MS;
+      try {
+        return await transport.connect(way.endpointId, { timeoutMs });
+      } catch (err) {
+        failure = err;
+        if (!wanted()) break;
+      }
+    }
+    throw failure;
   }
 
   private createHandle(peerKey: string): PeerHandle {
@@ -1040,6 +1202,12 @@ export class AirLinkClient {
    */
   private loserOf(a: PeerHandle, b: PeerHandle): PeerHandle {
     if (a.session.isSecure !== b.session.isSecure) return a.session.isSecure ? b : a;
+    // A session that has lost its link never beats one that is working. The
+    // working one exists because the other phone started over, so it no longer
+    // holds the keys of the old one - and deciding this by installation id threw
+    // the new connection away half the time, on the very first reconnection.
+    const lost = (h: PeerHandle): boolean => h.session.state === ConnectionState.RECONNECTING;
+    if (lost(a) !== lost(b)) return lost(a) ? a : b;
     const local = this.identity.deviceId;
     const remoteA = a.installationId;
     const remoteB = b.installationId;
@@ -1068,7 +1236,7 @@ export class AirLinkClient {
    * lockstep and collide on the radio every single time otherwise.
    */
   private scheduleReconnect(handle: PeerHandle): void {
-    if (this.reconnects.has(handle.key)) return;
+    if (this.reconnects.has(handle)) return;
 
     /*
      * Did the last migration land on anything?
@@ -1088,79 +1256,323 @@ export class AirLinkClient {
     }
     handle.migratedAtPackets = null;
 
-    const policy = new ReconnectPolicy(TIMING.reconnectBackoffMs, randomFraction);
-    const attempt = (): void => {
-      // Anything that ended the session ends this too: the handle was replaced,
-      // it reconnected on its own, or it was closed.
-      // A client that is not running (never started, or stopped) has no radios
-      // to redial with.
-      if (!this.started || this.peers.get(handle.key) !== handle || !needsLink(handle.session)) {
-        this.cancelReconnect(handle);
-        return;
-      }
-      if (policy.exhausted) {
-        this.log.info('reconnect gave up', { peer: shortId(handle.peerId ?? handle.key) });
-        this.cancelReconnect(handle);
-        void this.discardHandle(handle, 'could not reconnect');
-        return;
-      }
-
-      void this.redial(handle).then((reconnected) => {
-        if (reconnected || !this.started) {
-          this.cancelReconnect(handle);
-          return;
-        }
-        const timer = setTimeout(attempt, policy.nextDelayMs());
-        this.reconnects.set(handle.key, timer);
-      });
+    const entry: Reconnect = {
+      policy: new ReconnectPolicy(TIMING.reconnectBackoffMs, randomFraction),
+      dialling: false,
+      timer: undefined,
     };
-
-    const timer = setTimeout(attempt, policy.nextDelayMs());
-    this.reconnects.set(handle.key, timer);
+    this.reconnects.set(handle, entry);
+    // Only one of the two phones goes first, or their dials cross.
+    const headStart = this.shouldInitiate(handle) ? 0 : CROSSED_DIAL_MS / 2;
+    this.armReconnect(handle, entry, entry.policy.nextDelayMs() + headStart);
     this.log.info('reconnecting', { peer: shortId(handle.peerId ?? handle.key) });
   }
 
-  private cancelReconnect(handle: PeerHandle): void {
-    const timer = this.reconnects.get(handle.key);
-    if (timer === undefined) return;
-    clearTimeout(timer);
-    this.reconnects.delete(handle.key);
+  private armReconnect(handle: PeerHandle, entry: Reconnect, delayMs: number): void {
+    if (entry.timer !== undefined) clearTimeout(entry.timer);
+    const wait = Math.max(delayMs, (handle.redialAfter ?? 0) - Date.now());
+    entry.timer = setTimeout(() => void this.attemptReconnect(handle, entry), wait);
   }
 
   /**
-   * One attempt at a new link for an existing session.
+   * One round, and the arranging of the next.
+   *
+   * There is no last round for a friend. The session keeps its keys, its queued
+   * messages and its game for as long as the app runs, and costs nothing but a
+   * dial every half minute. Giving up is what used to put a Connect button in
+   * front of somebody whose friend had only walked down the aisle. A first
+   * meeting is different: it has two people waiting on six digits, and ends.
+   */
+  private async attemptReconnect(handle: PeerHandle, entry: Reconnect): Promise<void> {
+    entry.timer = undefined;
+    // Anything that ended the session ends this too: the handle was replaced,
+    // it reconnected on its own, or it was closed.
+    // A client that is not running (never started, or stopped) has no radios
+    // to redial with.
+    if (!this.started || this.peers.get(handle.key) !== handle || !needsLink(handle.session)) {
+      this.cancelReconnect(handle);
+      return;
+    }
+    if (handle.session.state === ConnectionState.PAIRING && entry.policy.exhausted) {
+      this.log.info('reconnect gave up', { peer: shortId(handle.peerId ?? handle.key) });
+      void this.discardHandle(handle, 'could not reconnect');
+      return;
+    }
+    entry.dialling = true;
+    await this.redial(handle);
+    entry.dialling = false;
+    // A round that succeeded ended this entry from `stateChanged`, and if the
+    // new link has already died there is a newer one that this must not touch.
+    if (this.reconnects.get(handle) !== entry) return;
+    if (!this.started || !needsLink(handle.session)) {
+      this.cancelReconnect(handle);
+      return;
+    }
+    this.armReconnect(handle, entry, entry.policy.nextDelayMs());
+  }
+
+  /** They are here right now: do not sit out the rest of a backoff. */
+  private hurryReconnect(handle: PeerHandle): void {
+    const entry = this.reconnects.get(handle);
+    if (!entry) {
+      this.scheduleReconnect(handle);
+      return;
+    }
+    if (entry.dialling) return;
+    entry.policy.reset();
+    this.armReconnect(handle, entry, 0);
+  }
+
+  private cancelReconnect(handle: PeerHandle): void {
+    const entry = this.reconnects.get(handle);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.reconnects.delete(handle);
+  }
+
+  /**
+   * One round of getting a link under an existing session again.
    *
    * `migrateToLink` rather than a fresh handshake: the keys are still good, the
    * unacknowledged messages are still queued, and the peer sees a pause rather
    * than a reconnection.
    */
-  private async redial(handle: PeerHandle): Promise<boolean> {
+  private async redial(handle: PeerHandle): Promise<void> {
+    const { session } = handle;
+    const stillWanted = (): boolean => this.peers.get(handle.key) === handle && needsLink(session);
+
+    // The link may be open and merely quiet. Ask on it first: dialling a phone
+    // we are still connected to only hands the same link back.
+    const held = session.currentLink;
+    if (held?.state === LinkState.CONNECTED) {
+      session.probe();
+      await waitAwake(PROBE_MS);
+      if (!stillWanted()) return;
+      await held.close('peer did not answer').catch(() => undefined);
+    }
+
+    for (const target of this.waysTo(handle.peerId ?? handle.key, handle)) {
+      if (!stillWanted()) return;
+      const link = await this.openLink(target);
+      if (!link) continue;
+      if (!stillWanted()) {
+        // They reached us while we were dialling them.
+        await this.closeUnlessUsed(link, 'already reconnected');
+        return;
+      }
+      handle.migratedAtPackets = packetsReceivedOf(session);
+      this.moveTo(handle, link);
+      this.log.info('reconnected', { peer: shortId(handle.peerId ?? handle.key), transport: target.transport });
+      return;
+    }
+  }
+
+  private async openLink(target: Way): Promise<Link | null> {
+    const transport = this.host.get(target.transport);
+    if (!transport) return null;
+    const timeoutMs =
+      target.transport !== TransportKind.BLE
+        ? REDIAL_WIFI_MS
+        : this.foreground
+          ? REDIAL_BLUETOOTH_MS
+          : REDIAL_BLUETOOTH_BACKGROUND_MS;
+    try {
+      return await transport.connect(target.endpointId, { timeoutMs });
+    } catch (err) {
+      this.log.debug('dial failed', { transport: target.transport, err: String(err) });
+      return null;
+    }
+  }
+
+  /** Put a session on a link we opened, and check that somebody is there. */
+  private moveTo(handle: PeerHandle, link: Link): void {
+    const { session } = handle;
+    const before = packetsReceivedOf(session);
+    handle.movedByUsAt = Date.now();
+    session.migrateToLink(link);
+    void waitAwake(MIGRATION_PROOF_MS).then(() => {
+      if (this.peers.get(handle.key) !== handle || session.currentLink !== link) return;
+      if (packetsReceivedOf(session) > before || session.state === ConnectionState.PAIRING) return;
+      // Nobody answered on it. Waiting for the liveness timer would be another
+      // twenty seconds of a screen that says Connected and does nothing.
+      void link.close('nobody answered on the new link').catch(() => undefined);
+    });
+  }
+
+  /** Close a link, unless a session is using it: a radio may hand one out twice. */
+  private async closeUnlessUsed(link: Link, reason: string): Promise<void> {
+    for (const handle of this.peers.values()) if (handle.session.currentLink === link) return;
+    await link.close(reason).catch(() => undefined);
+  }
+
+  /**
+   * Every way to reach somebody right now, best first.
+   *
+   * Fastest first as a rule, but Bluetooth first while either app is off screen:
+   * it is the only radio iOS leaves on then, and trying Wi-Fi first spends the
+   * few seconds iOS allows on a dial that cannot be answered.
+   */
+  private waysTo(peerKey: string, handle: PeerHandle | undefined = this.peer(peerKey)): Way[] {
+    if (!this.registry || !this.capabilities) return [];
     const preference = this.capabilities
       .availableProfiles()
       .sort((a, b) => b.preference - a.preference)
       .map((p) => p.kind);
-    const target =
-      this.registry.bestEndpointFor(handle.key, preference) ??
-      (handle.peerId ? this.registry.bestEndpointFor(handle.peerId, preference) : null);
-    if (!target) return false;
-
-    const transport = this.host.get(target.transport);
-    if (!transport) return false;
-
-    try {
-      const link = await transport.connect(target.endpointId, { timeoutMs: CONNECT_TIMEOUT_MS });
-      // The session may have moved on while the radio worked.
-      if (this.peers.get(handle.key) !== handle || !handle.session.isSecure) {
-        await link.close('reconnect superseded').catch(() => undefined);
-        return false;
+    const ways: Way[] = this.registry
+      .endpointsFor(peerKey, preference)
+      .filter((way) => preference.includes(way.transport));
+    if (preference.includes(TransportKind.BLE)) {
+      const peerId = handle?.peerId ?? peerKey;
+      // Most recently seen last in the map, so tried first.
+      for (const [endpointId, owner] of [...this.endpointPeers].reverse()) {
+        if (owner === peerId && !ways.some((way) => way.endpointId === endpointId)) {
+          ways.push({ transport: TransportKind.BLE, endpointId, fresh: false });
+        }
       }
-      handle.migratedAtPackets = packetsReceivedOf(handle.session);
-      handle.session.migrateToLink(link);
-      this.log.info('reconnected', { peer: shortId(handle.peerId ?? handle.key), transport: target.transport });
-      return true;
-    } catch (err) {
-      this.log.debug('reconnect attempt failed', { err: String(err) });
-      return false;
+    }
+    const bluetoothOnly = !this.foreground || handle?.peerForeground === false;
+    const wifiFailed = Date.now() < (handle?.wifiAfter ?? 0);
+    if (!bluetoothOnly && !wifiFailed) return ways;
+    const bluetooth = ways.filter((way) => way.transport === TransportKind.BLE);
+    return [...bluetooth, ...ways.filter((way) => way.transport !== TransportKind.BLE)];
+  }
+
+  /** Both phones agree on the answer, so exactly one of them goes first. */
+  private shouldInitiate(handle: PeerHandle): boolean {
+    return handle.installationId === null || initiatorWins(this.identity.deviceId, handle.installationId);
+  }
+
+  // -- keeping friends connected ---------------------------------------------
+
+  /** A radio saw somebody. If it is a friend, see that we are connected. */
+  private noticeFriend(transport: TransportKind, endpointId: string, token: Uint8Array | undefined): void {
+    const known = token ? this.resolveAdvertisementToken(token) : null;
+    if (known && transport === TransportKind.BLE) this.rememberEndpoint(endpointId, known);
+    const peerId = known ?? this.registry.peerIdAt(transport, endpointId);
+    if (!peerId) return;
+
+    const handle = this.peer(peerId);
+    if (handle && needsLink(handle.session)) {
+      const entry = this.reconnects.get(handle);
+      // Sightings arrive every couple of seconds; one nudge per backoff is all
+      // they are worth once the first quick attempts have been made.
+      if (entry && entry.policy.attempts > SIGHTING_SKIPS_AFTER) this.hurryReconnect(handle);
+      return;
+    }
+    if (handle?.session.state === ConnectionState.CONNECTED) {
+      void this.considerWifi(handle);
+      return;
+    }
+    this.friends.seen(peerId);
+  }
+
+  private rememberEndpoint(endpointId: string, peerId: string): void {
+    this.endpointPeers.delete(endpointId);
+    this.endpointPeers.set(endpointId, peerId);
+    while (this.endpointPeers.size > MAX_REMEMBERED_ENDPOINTS) {
+      const oldest = this.endpointPeers.keys().next().value;
+      if (oldest === undefined) break;
+      this.endpointPeers.delete(oldest);
+    }
+  }
+
+  /**
+   * The app came on screen, or left it.
+   *
+   * Leaving is not disconnecting. iOS keeps Bluetooth working for an app in the
+   * background and takes Wi-Fi away, so a conversation on Wi-Fi is moved to
+   * Bluetooth in the moment before that happens, and back when both people are
+   * looking again. The other phone is told, because it cannot see this one's
+   * screen and has the same decision to make.
+   */
+  setForeground(foreground: boolean): void {
+    if (this.foreground === foreground) return;
+    this.foreground = foreground;
+    if (!this.started) return;
+    for (const handle of this.connectedPeers()) {
+      this.tellForeground(handle);
+      if (foreground) {
+        // Whatever happened while we slept, find out now rather than in 20 s.
+        handle.session.probe();
+        void this.considerWifi(handle);
+      } else {
+        void this.fallBackToBluetooth(handle);
+      }
+      this.restIfNobodyIsLooking(handle);
+    }
+    if (!foreground) return;
+    for (const handle of [...this.peers.values()]) if (needsLink(handle.session)) this.hurryReconnect(handle);
+    this.friends.hurry();
+  }
+
+  isFriend(peerId: string): boolean {
+    return this.trust.get(peerId) !== undefined;
+  }
+
+  /** Somebody, on either phone, chose to end this connection. */
+  hasLeft(peerId: string): boolean {
+    return this.friends.isHeld(peerId);
+  }
+
+  /** A person is looking at this friend: stop waiting out any pause. */
+  nudge(peerId: string): void {
+    const handle = this.peer(peerId);
+    if (handle && needsLink(handle.session)) this.hurryReconnect(handle);
+    else this.friends.hurry();
+  }
+
+  private tellForeground(handle: PeerHandle): void {
+    try {
+      handle.session.sendReliable(MessageType.PRESENCE, { f: this.foreground });
+    } catch {
+      // Not usable this instant. Said again on the next connection.
+    }
+  }
+
+  private restIfNobodyIsLooking(handle: PeerHandle): void {
+    const { session } = handle;
+    const bluetooth = session.currentLink?.transport === TransportKind.BLE;
+    session.setResting(bluetooth && !this.foreground && handle.peerForeground === false);
+  }
+
+  private async fallBackToBluetooth(handle: PeerHandle): Promise<void> {
+    const link = handle.session.currentLink;
+    if (!link || link.transport === TransportKind.BLE) return;
+    await this.switchRadio(handle, (way) => way.transport === TransportKind.BLE);
+  }
+
+  /** Move a Bluetooth conversation up to Wi-Fi while both apps are on screen. */
+  private async considerWifi(handle: PeerHandle): Promise<void> {
+    if (!this.foreground || handle.peerForeground !== true) return;
+    if (handle.session.isHighBandwidth || !this.shouldInitiate(handle)) return;
+    if (Date.now() < (handle.wifiAfter ?? 0)) return;
+    handle.wifiAfter = Date.now() + WIFI_COOLDOWN_MS / 4;
+    await this.switchRadio(handle, (way) => way.fresh && way.transport !== TransportKind.BLE);
+  }
+
+  /** Open a second link first and move only once it exists, so nothing is lost. */
+  private async switchRadio(handle: PeerHandle, wanted: (way: Way) => boolean): Promise<void> {
+    if (handle.moving) return;
+    const ways = this.waysTo(handle.peerId ?? handle.key, handle).filter(wanted);
+    handle.moving = true;
+    try {
+      for (const way of ways) {
+        const link = await this.openLink(way);
+        if (!link) continue;
+        // RECONNECTING is welcome too: the old radio went first, and this link is
+        // exactly what the session is waiting for.
+        const { state } = handle.session;
+        const usable = state === ConnectionState.CONNECTED || state === ConnectionState.RECONNECTING;
+        if (this.peers.get(handle.key) !== handle || !usable) {
+          await this.closeUnlessUsed(link, 'no longer needed');
+          return;
+        }
+        handle.migratedAtPackets = null;
+        this.moveTo(handle, link);
+        return;
+      }
+    } finally {
+      handle.moving = false;
     }
   }
 
@@ -1179,12 +1591,22 @@ export class AirLinkClient {
     // Only if nobody else is talking to them: the loser of a dial tie shares
     // its peer id with the session that won, and must not mark it offline.
     const survivor = handle.peerId ? this.peers.get(handle.peerId) : undefined;
-    if (handle.peerId && (!survivor || survivor === handle)) this.registry?.setConnected(handle.peerId, false);
+    if (!survivor || survivor === handle) {
+      if (handle.peerId) this.registry?.setConnected(handle.peerId, false);
+      // The listeners that would have said so were just removed, which left
+      // the last state on screen for good.
+      this.events.emit('connectionChanged', {
+        peerKey: handle.key,
+        state: ConnectionState.DISCONNECTED,
+        quality: null,
+      });
+    }
     try {
       await handle.session.close(reason);
     } catch {
       // A session that will not close cleanly must still not keep the map.
     }
+    if (handle.peerId && !DELIBERATE.has(reason)) this.friends.seen(handle.peerId);
   }
 
   private wireSession(handle: PeerHandle): void {
@@ -1195,7 +1617,40 @@ export class AirLinkClient {
     // resumes on a new link, so it gets the same redial driver.
     handle.offs.push(
       session.events.on('linkLost', () => {
+        const lost = session.currentLink;
+        if (lost && lost.transport !== TransportKind.BLE) handle.wifiAfter = Date.now() + WIFI_COOLDOWN_MS;
         if (session.state === ConnectionState.PAIRING) this.scheduleReconnect(handle);
+      }),
+    );
+
+    handle.offs.push(
+      session.events.on('peerRestarted', ({ link, frame }) => {
+        const wasPairing = session.state === ConnectionState.PAIRING;
+        // Their new handshake gets this link to itself before we go dialling
+        // for the session it is about to replace.
+        handle.redialAfter = Date.now() + RESTART_GRACE_MS;
+        this.inbound.accept(link);
+        link.events.emit('data', { bytes: frame });
+        if (wasPairing) void this.discardHandle(handle, 'peer started over');
+      }),
+      session.events.on('transportChanged', () => this.restIfNobodyIsLooking(handle)),
+      session.events.on('message', ({ type, value }) => {
+        if (type !== MessageType.PRESENCE) return;
+        const said = (value as { f?: unknown } | null)?.f;
+        if (typeof said !== 'boolean') return;
+        handle.peerForeground = said;
+        this.restIfNobodyIsLooking(handle);
+        if (said) {
+          void this.considerWifi(handle);
+          return;
+        }
+        // The phone that is leaving moves the conversation itself. This one
+        // steps in only if it did not manage to before iOS stopped it.
+        setTimeout(() => {
+          if (handle.peerForeground === false && this.peers.get(handle.key) === handle) {
+            void this.fallBackToBluetooth(handle);
+          }
+        }, PEER_LEFT_GRACE_MS);
       }),
     );
 
@@ -1213,11 +1668,21 @@ export class AirLinkClient {
          * the duplicate here means only one ceremony is ever offered.
          */
         if (state === ConnectionState.CONNECTED || state === ConnectionState.PAIRING) {
+          if (this.reachedSomebodyElse(handle)) return;
           this.adoptIdentity(handle);
           if (this.peers.get(handle.key) !== handle) return; // We were the loser.
         }
         if (state === ConnectionState.RECONNECTING) this.scheduleReconnect(handle);
-        if (state === ConnectionState.CONNECTED) this.cancelReconnect(handle);
+        if (state === ConnectionState.CONNECTED) {
+          this.cancelReconnect(handle);
+          delete handle.redialAfter;
+          const { currentLink } = session;
+          if (handle.peerId) {
+            this.friends.connected(handle.peerId);
+            if (currentLink?.transport === TransportKind.BLE) this.rememberEndpoint(currentLink.endpointId, handle.peerId);
+          }
+          this.tellForeground(handle);
+        }
 
         const link = session.currentLink;
         const quality = link
@@ -1248,7 +1713,7 @@ export class AirLinkClient {
         this.events.emit('error', { message, fatal: false });
       }),
 
-      session.events.on('closed', () => {
+      session.events.on('closed', ({ peerReason }) => {
         for (const off of handle.offs) off();
         handle.offs.length = 0;
         if (this.peers.get(handle.key) === handle) this.peers.delete(handle.key);
@@ -1260,9 +1725,14 @@ export class AirLinkClient {
           state: ConnectionState.DISCONNECTED,
           quality: null,
         });
+        this.cancelReconnect(handle);
+        if (!handle.peerId) return;
+        if (peerReason !== undefined && DELIBERATE.has(peerReason)) this.friends.hold(handle.peerId);
+        else this.friends.seen(handle.peerId);
       }),
 
       pairing.events.on('confirmationRequired', (event) => {
+        if (this.reachedSomebodyElse(handle)) return;
         handle.pairingKey = handle.key;
         this.events.emit('pairingRequired', {
           peerKey: handle.pairingKey,
@@ -1281,6 +1751,25 @@ export class AirLinkClient {
         this.resolvePairing(handle, false);
       }),
     );
+  }
+
+  /**
+   * Did a dial nobody asked for end anywhere but at the friend it was for?
+   *
+   * Either somebody else holds that radio handle now, or the handshake did not
+   * recognise the friend. Asking the user to compare six digits would be asking
+   * about something they never did, so it is undone in silence.
+   */
+  private reachedSomebodyElse(handle: PeerHandle): boolean {
+    const expected = handle.expectedPeerId;
+    if (expected === undefined) return false;
+    const { session } = handle;
+    if (session.peerId === expected && !session.awaitingUserConfirmation) return false;
+    this.log.info('automatic dial reached somebody else', { expected: shortId(expected) });
+    const endpointId = session.currentLink?.endpointId;
+    if (endpointId) this.endpointPeers.delete(endpointId);
+    void this.discardHandle(handle, 'reached somebody else');
+    return true;
   }
 
   /** The user compared the six digits and they matched. */
@@ -1323,6 +1812,8 @@ export class AirLinkClient {
 
   async disconnect(peerKey: string): Promise<void> {
     const handle = this.peer(peerKey);
+    // Chosen, so it stays that way until somebody connects again.
+    this.friends.hold(handle?.peerId ?? this.registry?.find(peerKey)?.peerId ?? peerKey);
     if (handle) await this.discardHandle(handle, 'disconnected by user');
   }
 

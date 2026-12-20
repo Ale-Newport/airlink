@@ -260,10 +260,11 @@ describe('an incoming link goes to the session it names', () => {
     await strangers.startAsInitiator(link);
     await clock.advanceAsync(30_000);
 
-    // Maria's old session ADOPTED the stranger's link, so the old rule shows
-    // "connected"...
-    expect(mariasSessionWithLucas.state).toBe(ConnectionState.CONNECTED);
-    // ...while the stranger, whose hello it ignored, never got an answer.
+    // Maria's old session ADOPTED the stranger's link. A session now lets go
+    // of a link that carries somebody's hello (see `peerRestarted`), so it no
+    // longer claims "connected" - but with nobody routing that hello...
+    expect(mariasSessionWithLucas.state).toBe(ConnectionState.RECONNECTING);
+    // ...the stranger still never got an answer.
     expect(strangers.isSecure).toBe(false);
     expect(mariaSide.introduced).toHaveLength(1); // nobody was ever asked to answer them
   });

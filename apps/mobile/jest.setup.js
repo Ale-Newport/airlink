@@ -29,7 +29,7 @@ jest.mock('react-native-keychain', () => {
   const vault = new Map();
   globalThis.__airlinkKeychainTest = { clear: () => vault.clear(), size: () => vault.size };
   return {
-    ACCESSIBLE: { WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'whenUnlockedThisDeviceOnly' },
+    ACCESSIBLE: { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'afterFirstUnlockThisDeviceOnly' },
     setGenericPassword: jest.fn(async (username, password, options = {}) => {
       vault.set(options.service ?? 'default', { username, password, service: options.service });
       return true;

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { chatCenterFor, isOutgoing, type ChatCenter, type ConversationSummary } from '../screens/chat/chatCenter.js';
 import { inviteCentreFor, type GameInviteCentre } from '../screens/play/inviteCentre.js';
 import { notifications, type NotificationOpen, type NotificationPermission } from '../native/notifications.js';
@@ -112,6 +113,9 @@ export class NotificationCentre {
    * notification the user never allowed is a broken promise.
    */
   private permission: NotificationPermission = 'notAsked';
+  /** Settles once the system has answered for the first time. */
+  private readonly firstAnswer: Promise<unknown>;
+  private answered = false;
 
   constructor(private readonly client: AirLinkClient) {
     this.chat = chatCenterFor(client);
@@ -130,7 +134,7 @@ export class NotificationCentre {
     // complains about. `useNotificationBadges` publishes the first real counts
     // from an effect a moment later.
     this.scan(false);
-    void this.refreshPermission();
+    this.firstAnswer = this.refreshPermission();
   }
 
   // -- permission ------------------------------------------------------------
@@ -156,6 +160,7 @@ export class NotificationCentre {
     } catch {
       this.permission = 'unsupported';
     }
+    this.answered = true;
     // A permission that has just been granted should put the badge on the app
     // icon immediately rather than at the next arriving message.
     this.refresh();
@@ -305,23 +310,25 @@ export class NotificationCentre {
       const previous = this.marks.get(summary.conversationId);
       this.marks.set(summary.conversationId, summary.unreadCount);
 
-      // No previous reading means this is the first look at a conversation that
-      // was already on the phone. Nothing to announce: it is history, not news.
-      if (previous === undefined) continue;
+      // No reading on the very first pass means a conversation that was already
+      // on the phone. Nothing to announce: it is history, not news. One that
+      // appears later is somebody writing for the first time, which is news.
+      if (!publish) continue;
 
-      if (summary.unreadCount === 0 && previous > 0) {
+      if (summary.unreadCount === 0 && (previous ?? 0) > 0) {
         this.clearThread(summary.conversationId);
         continue;
       }
-      if (summary.unreadCount <= previous) continue;
+      if (summary.unreadCount <= (previous ?? 0)) continue;
       // Our own messages never move this counter - `MessageRepository.insert`
       // only increments it for inbound rows - but it costs one comparison to
       // be certain, and notifying somebody about their own message is the
       // single most embarrassing thing this file could do.
       const message = summary.lastMessage;
       if (!message || isOutgoing(message)) continue;
-      // They are reading it right now.
-      if (summary.conversationId === this.activeConversationId) continue;
+      // They are reading it right now. A conversation left open on a phone that
+      // is in a pocket is not being read, however much it is still "on screen".
+      if (summary.conversationId === this.activeConversationId && AppState.currentState !== 'background') continue;
 
       this.announce({
         kind: 'message',
@@ -363,7 +370,7 @@ export class NotificationCentre {
    *
    * Unlike a conversation, an invitation open on the very first pass IS
    * announced. There is no such thing as a stale one waiting on the phone:
-   * invitations live in memory and expire in under a minute, so one that is
+   * invitations live in memory and expire within minutes, so one that is
    * here at all arrived while the app was running and has not been answered.
    */
   private announceInvites(): number {
@@ -415,7 +422,25 @@ export class NotificationCentre {
       at: Date.now(),
       presented,
     });
-    if (!presented) return;
+    if (presented) {
+      this.show(input);
+      return;
+    }
+    // Launched a moment ago to receive this very message, and the system has
+    // not said yet whether it may be shown. Wait for that rather than lose it.
+    if (this.answered) return;
+    void this.firstAnswer.then(() => {
+      if (this.permission === 'granted' && this.isAvailable()) this.show(input);
+    });
+  }
+
+  private show(input: {
+    kind: 'message' | 'invite';
+    threadId: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }): void {
     this.safe(() =>
       // Deliberately not awaited. Whatever the phone does with this, the
       // message is already in the database and the badge is already right.
@@ -519,11 +544,9 @@ export function notificationCentreFor(client: AirLinkClient): NotificationCentre
 /**
  * The centre, or null while the client is still coming up.
  *
- * Built from the navigator rather than from `ClientProvider`, where the chat
- * and invite centres are built. That is on purpose and not an oversight: unlike
- * those two it listens to nothing on the wire, so nothing is lost by it
- * existing a moment later - and it needs the navigator anyway, to know which
- * conversation is on screen.
+ * `prepareCentres` builds it with the others, because a message can arrive with
+ * no window and no navigator. The navigator is what tells it which conversation
+ * is on screen.
  */
 export function useNotificationCentre(): NotificationCentre | null {
   const client = useOptionalClient();

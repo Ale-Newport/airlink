@@ -7,6 +7,37 @@ marketing version.
 
 ## [Unreleased]
 
+### Changed — friends stay connected by themselves (build 14)
+
+- **Nobody taps Connect twice for the same person.** A friend who is in range is
+  connected to automatically, and a connection that drops is put back without
+  giving up and without saying so. Friends now look connected, nearby or away,
+  and never "reconnecting", "securing" or "failed". Disconnecting on purpose is
+  respected on both phones until somebody connects again.
+- **Leaving the app no longer ends the connection.** Conversations on Wi-Fi move
+  to Bluetooth as the app leaves the screen, and back when both are on screen.
+- **Friends nearby are listed with their app off screen**, and messages and game
+  invitations reach them as notifications. Tapping a nearby friend opens the
+  conversation straight away; what is written goes as soon as it can.
+- Game invitations wait two minutes instead of forty-five seconds, long enough
+  for a phone in a pocket.
+- AirLink asks about notifications the first time a friend connects. The question
+  used to be only in Settings, where few found it.
+
+### Fixed — connections that kept dropping
+
+- A reconnection over Bluetooth was handed back the same link and closed it.
+- A phone returning from the background declared healthy connections dead,
+  because the time it spent suspended was counted as silence.
+- When one app restarted, the other could throw away the new session and keep
+  the dead one.
+- A friend's row was swept from the list just as their connection dropped, which
+  left nothing to redial.
+- With a conversation left open, messages arriving after leaving the app raised
+  no notification. Neither did the first message of a new conversation.
+- The identity key could not be read on a locked phone, so iOS could not bring
+  the app back to answer a friend.
+
 ### Changed — moderation backend moved to Neon (build 13)
 
 - The moderation service (reports, block notices, the signed suspension list,

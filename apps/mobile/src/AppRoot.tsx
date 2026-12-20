@@ -17,13 +17,16 @@ import { EmptyState, Label, ThemeProvider, useTheme } from './ui/index.js';
 export function AppRoot(): React.JSX.Element {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <ThemeProvider>
-          <ClientProvider>
+      {/* Outside everything that waits to be drawn: iOS can launch the app with
+          no window at all to hand it a message, and SafeAreaProvider renders
+          nothing until it has been measured. */}
+      <ClientProvider>
+        <SafeAreaProvider>
+          <ThemeProvider>
             <Shell />
-          </ClientProvider>
-        </ThemeProvider>
-      </SafeAreaProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
+      </ClientProvider>
     </GestureHandlerRootView>
   );
 }

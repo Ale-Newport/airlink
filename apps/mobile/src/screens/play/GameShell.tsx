@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { strings } from '@airlink/config';
-import { GRID_WIDTH, Button, FontScaleCap, Gap, Label, StatusBanner, useReadableInset, useTheme } from '../../ui/index.js';
+import { GRID_WIDTH, Button, FontScaleCap, Gap, Label, StatusBanner, useLasting, useReadableInset, useTheme } from '../../ui/index.js';
 import { LiveDot, MIN_TARGET } from './boardKit.js';
 import { playText } from './strings.js';
 import { safetyCopy } from '../../safety/copy.js';
@@ -64,6 +64,8 @@ export interface GameShellProps {
   readonly children: (box: { width: number; height: number }) => React.ReactNode;
 }
 
+const OUT_OF_REACH_MS = 6_000;
+
 export function GameShell({
   title,
   opponentName,
@@ -80,6 +82,9 @@ export function GameShell({
   const { width, height } = useWindowDimensions();
   // Header, banners and board share one column, as wide as a board can use.
   const inset = useReadableInset(theme.spacing.lg, GRID_WIDTH);
+  // A link that blinks is back before anybody has finished a thought. Only one
+  // that stays away is worth interrupting a game to mention.
+  const outOfReach = useLasting(!live, OUT_OF_REACH_MS);
   const [confirming, setConfirming] = useState(false);
   const [boardBox, setBoardBox] = useState<{ width: number; height: number } | null>(null);
 
@@ -186,7 +191,7 @@ export function GameShell({
         </View>
       ) : null}
 
-      {live ? null : (
+      {!outOfReach ? null : (
         <View style={{ paddingHorizontal: inset, paddingBottom: theme.spacing.sm }}>
           <StatusBanner
             tone="connecting"

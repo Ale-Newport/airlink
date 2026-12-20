@@ -348,3 +348,45 @@ describe('presence is a heartbeat, not an edge', () => {
     expect(registry.size).toBe(0);
   });
 });
+
+describe('finding the way back to a friend', () => {
+  it('keeps the row, and a way to dial it, when a long connection drops', () => {
+    const { clock, registry } = setup();
+    registry.observe(sighting({ advertisementToken: FRIEND_TOKEN }));
+    registry.setConnected('PEERMARIA', true);
+    // Nothing refreshes a sighting while the two are connected.
+    clock.advance(300_000);
+    registry.setConnected('PEERMARIA', false);
+    clock.advance(5_000);
+    expect(registry.endpointsFor('PEERMARIA', [TransportKind.BLE])).toEqual([
+      { transport: TransportKind.BLE, endpointId: 'endpoint-1', fresh: true },
+    ]);
+  });
+
+  it('offers what was seen lately before what is preferred but stale', () => {
+    const { clock, registry } = setup();
+    registry.observe(sighting({ transport: TransportKind.LOCAL_NETWORK, endpointId: 'wifi', advertisementToken: FRIEND_TOKEN }));
+    registry.observe(sighting({ advertisementToken: FRIEND_TOKEN }));
+    const order = [TransportKind.LOCAL_NETWORK, TransportKind.BLE];
+    expect(registry.endpointsFor('PEERMARIA', order).map((way) => way.endpointId)).toEqual(['wifi', 'endpoint-1']);
+
+    registry.setConnected('PEERMARIA', true);
+    clock.advance(20_000);
+    registry.observe(sighting({ advertisementToken: FRIEND_TOKEN }));
+    expect(registry.endpointsFor('PEERMARIA', order).map((way) => way.endpointId)).toEqual(['endpoint-1', 'wifi']);
+  });
+
+  it('recognises a friend whose phone says nothing, by where it was last met', () => {
+    const clock = new VirtualClock();
+    const registry = new NearbyRegistry({
+      clock,
+      resolveToken: () => null,
+      resolveEndpoint: (transport, endpointId) =>
+        transport === TransportKind.BLE && endpointId === 'endpoint-1' ? 'PEERMARIA' : null,
+      friendName: () => 'Maria',
+    });
+    registry.observe(sighting());
+    expect(registry.list().map((peer) => [peer.peerId, peer.displayName])).toEqual([['PEERMARIA', 'Maria']]);
+    expect(registry.peerIdAt(TransportKind.BLE, 'endpoint-1')).toBe('PEERMARIA');
+  });
+});
