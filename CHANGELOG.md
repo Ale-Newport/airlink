@@ -24,7 +24,7 @@ marketing version.
 - AirLink asks about notifications the first time a friend connects. The question
   used to be only in Settings, where few found it.
 
-### Security — dependency alerts
+### Security — dependency alerts (build 15)
 
 - Patched releases of `ws`, `terser`, `minimatch`, `semver`, `glob`, `css-what`,
   `image-size` and `test-exclude` are forced through pnpm overrides; Metro is
