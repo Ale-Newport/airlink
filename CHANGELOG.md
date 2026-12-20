@@ -24,6 +24,15 @@ marketing version.
 - AirLink asks about notifications the first time a friend connects. The question
   used to be only in Settings, where few found it.
 
+### Security — dependency alerts
+
+- Patched releases of `ws`, `terser`, `minimatch`, `glob`, `css-what`,
+  `image-size` and `test-exclude` are forced through pnpm overrides; Metro is
+  patched to hand `image-size` 2 the bytes it now expects.
+- React Navigation moves to 7.5 / 7.21 / 7.23, which no longer depends on
+  `query-string` or `decode-uri-component`.
+- The Gemfile asks for `activesupport` 7.2.3.1+ and `concurrent-ruby` 1.3.7+.
+
 ### Fixed — connections that kept dropping
 
 - A reconnection over Bluetooth was handed back the same link and closed it.
